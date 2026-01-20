@@ -17,6 +17,20 @@ func TestNewInstance(t *testing.T) {
 	assert.Equal(t, "ubuntu:latest", inst.Image)
 }
 
+func TestCreateInstance(t *testing.T) {
+	opts := LaunchOptions{
+		Name:  "test-vm",
+		Image: "ubuntu:latest",
+		CPUs:  2,
+	}
+
+	inst, err := CreateInstance(opts)
+	assert.NoError(t, err)
+	assert.Equal(t, "test-vm", inst.Name)
+	assert.Equal(t, "ubuntu:latest", inst.Image)
+	assert.Equal(t, 2, inst.CPUs)
+}
+
 func TestInstanceValidate(t *testing.T) {
 	// Valid instance
 	inst := &Instance{
