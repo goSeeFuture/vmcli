@@ -3,6 +3,7 @@ package vm
 
 import "time"
 
+// Instance represents a VM instance
 type Instance struct {
 	Name        string    `json:"name"`
 	State       string    `json:"state"`
@@ -16,6 +17,7 @@ type Instance struct {
 	CloudInit   string    `json:"cloud_init,omitempty"`
 }
 
+// LaunchOptions contains options for launching a VM instance
 type LaunchOptions struct {
 	Name      string
 	Image     string

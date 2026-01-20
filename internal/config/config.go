@@ -10,19 +10,38 @@ const (
 	AppName = "vmcli"
 )
 
-func GetConfigDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", AppName)
+// GetConfigDir returns the configuration directory path
+func GetConfigDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", AppName), nil
 }
 
-func GetInstancesDir() string {
-	return filepath.Join(GetConfigDir(), "instances")
+// GetInstancesDir returns the instances directory path
+func GetInstancesDir() (string, error) {
+	configDir, err := GetConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(configDir, "instances"), nil
 }
 
-func GetImagesDir() string {
-	return filepath.Join(GetConfigDir(), "images")
+// GetImagesDir returns the images directory path
+func GetImagesDir() (string, error) {
+	configDir, err := GetConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(configDir, "images"), nil
 }
 
+// EnsureConfigDir creates the configuration directory if it doesn't exist
 func EnsureConfigDir() error {
-	return os.MkdirAll(GetConfigDir(), 0755)
+	configDir, err := GetConfigDir()
+	if err != nil {
+		return err
+	}
+	return os.MkdirAll(configDir, 0755)
 }
