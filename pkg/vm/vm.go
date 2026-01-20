@@ -76,3 +76,44 @@ func saveInstance(inst *Instance) error {
 	filename := filepath.Join(instancesDir, safeName+".json")
 	return os.WriteFile(filename, data, 0600)
 }
+
+// ListInstances returns all VM instances
+func ListInstances() ([]*Instance, error) {
+	instancesDir, err := config.GetInstancesDir()
+	if err != nil {
+		return nil, err
+	}
+
+	files, err := filepath.Glob(filepath.Join(instancesDir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+
+	var instances []*Instance
+	for _, file := range files {
+		inst, err := loadInstance(filepath.Base(file[:len(file)-5])) // remove .json
+		if err != nil {
+			continue // Skip corrupted files
+		}
+		instances = append(instances, inst)
+	}
+
+	return instances, nil
+}
+
+// loadInstance loads instance metadata from JSON file
+func loadInstance(name string) (*Instance, error) {
+	instancesDir, err := config.GetInstancesDir()
+	if err != nil {
+		return nil, err
+	}
+	filename := filepath.Join(instancesDir, name+".json")
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return nil, err
+	}
+
+	inst := &Instance{}
+	err = json.Unmarshal(data, inst)
+	return inst, err
+}
