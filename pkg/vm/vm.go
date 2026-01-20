@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/tailscale/hujson"
 	"github.com/user/vmcli/internal/config"
 )
 
@@ -113,7 +114,14 @@ func loadInstance(name string) (*Instance, error) {
 		return nil, err
 	}
 
+	// Parse JSON with comments support
+	ast, err := hujson.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	ast.Standardize()
+
 	inst := &Instance{}
-	err = json.Unmarshal(data, inst)
+	err = json.Unmarshal(ast.Pack(), inst)
 	return inst, err
 }
