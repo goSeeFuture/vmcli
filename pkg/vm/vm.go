@@ -13,6 +13,7 @@ import (
 
 	"github.com/tailscale/hujson"
 	"github.com/user/vmcli/internal/config"
+	"github.com/user/vmcli/pkg/virsh"
 )
 
 // Validate checks if the instance has required fields
@@ -128,4 +129,44 @@ func loadInstance(name string) (*Instance, error) {
 	inst := &Instance{}
 	err = json.Unmarshal(ast.Pack(), inst)
 	return inst, err
+}
+
+// StartInstance starts a VM instance
+func StartInstance(name string) error {
+	_, err := virsh.ExecuteCommand("start", name)
+	return err
+}
+
+// StopInstance stops a VM instance
+func StopInstance(name string) error {
+	_, err := virsh.ExecuteCommand("shutdown", name)
+	return err
+}
+
+// DeleteInstance deletes a VM instance
+func DeleteInstance(name string, purge bool) error {
+	// Stop if running
+	if err := StopInstance(name); err != nil {
+		// Ignore error if already stopped
+	}
+
+	// Undefine the domain
+	_, err := virsh.ExecuteCommand("undefine", name)
+	if err != nil {
+		return err
+	}
+
+	// Remove metadata file
+	instancesDir, err := config.GetInstancesDir()
+	if err != nil {
+		return err
+	}
+	safeName := url.PathEscape(name)
+	filename := filepath.Join(instancesDir, safeName+".json")
+	if err := os.Remove(filename); err != nil {
+		return err
+	}
+
+	// TODO: Handle purge flag for disk cleanup
+	return nil
 }
