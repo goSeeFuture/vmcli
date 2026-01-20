@@ -3,6 +3,15 @@ package vm
 
 import "time"
 
+// VM instance states
+const (
+	StateCreating = "creating"
+	StateCreated  = "created"
+	StateRunning  = "running"
+	StateStopped  = "stopped"
+	StateError    = "error"
+)
+
 // Instance represents a VM instance
 type Instance struct {
 	Name        string    `json:"name"`

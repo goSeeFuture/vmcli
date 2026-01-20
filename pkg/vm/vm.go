@@ -3,6 +3,7 @@ package vm
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -36,7 +37,11 @@ func CreateInstance(opts LaunchOptions) (*Instance, error) {
 		Disk:        opts.Disk,
 		NetworkType: opts.Network,
 		CloudInit:   opts.CloudInit,
-		State:       "creating",
+		State:       StateCreating,
+	}
+
+	if err := inst.Validate(); err != nil {
+		return nil, err
 	}
 
 	// Save instance metadata
@@ -46,7 +51,7 @@ func CreateInstance(opts LaunchOptions) (*Instance, error) {
 
 	// TODO: Execute virsh create command
 	// For now, just mark as created
-	inst.State = "created"
+	inst.State = StateCreated
 
 	return inst, nil
 }
@@ -67,6 +72,7 @@ func saveInstance(inst *Instance) error {
 		return err
 	}
 
-	filename := filepath.Join(instancesDir, inst.Name+".json")
-	return os.WriteFile(filename, data, 0644)
+	safeName := url.PathEscape(inst.Name)
+	filename := filepath.Join(instancesDir, safeName+".json")
+	return os.WriteFile(filename, data, 0600)
 }
