@@ -1,11 +1,14 @@
+// Package vm provides VM instance management functionality.
 package vm
 
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/tailscale/hujson"
@@ -92,8 +95,9 @@ func ListInstances() ([]*Instance, error) {
 
 	var instances []*Instance
 	for _, file := range files {
-		inst, err := loadInstance(filepath.Base(file[:len(file)-5])) // remove .json
+		inst, err := loadInstance(strings.TrimSuffix(filepath.Base(file), ".json"))
 		if err != nil {
+			log.Printf("Warning: failed to load instance from %s: %v", file, err)
 			continue // Skip corrupted files
 		}
 		instances = append(instances, inst)
