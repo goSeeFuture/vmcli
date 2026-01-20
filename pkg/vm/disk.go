@@ -4,6 +4,8 @@ package vm
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/user/vmcli/internal/config"
@@ -259,4 +261,165 @@ func formatBytes(bytes int64) string {
 	}
 
 	return fmt.Sprintf("%.1fPB", size)
+}
+
+// parseSize converts size string (e.g., "10G", "512M", "10.0MB") to bytes
+func parseSize(size string) (int64, error) {
+	if size == "" {
+		return 0, fmt.Errorf("size cannot be empty")
+	}
+
+	var num float64
+	var unit string
+	n, err := fmt.Sscanf(size, "%f%s", &num, &unit)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("invalid size format: %s", size)
+	}
+
+	multiplier := float64(1)
+	switch unit {
+	case "", "B", "b":
+		multiplier = 1
+	case "K", "KB", "Kb", "kb":
+		multiplier = 1024
+	case "M", "MB", "Mb", "mb":
+		multiplier = 1024 * 1024
+	case "G", "GB", "Gb", "gb":
+		multiplier = 1024 * 1024 * 1024
+	case "T", "TB", "Tb", "tb":
+		multiplier = 1024 * 1024 * 1024 * 1024
+	default:
+		return 0, fmt.Errorf("invalid unit in size: %s", size)
+	}
+
+	return int64(num * multiplier), nil
+}
+
+// validateResize ensures new size is valid
+func validateResize(currentSize, newSize string) error {
+	currentBytes, err := parseSize(currentSize)
+	if err != nil {
+		return err
+	}
+
+	newBytes, err := parseSize(newSize)
+	if err != nil {
+		return fmt.Errorf("invalid size format: %s", newSize)
+	}
+
+	if newBytes <= currentBytes {
+		return fmt.Errorf("disk size cannot be reduced (current: %s, requested: %s)", currentSize, newSize)
+	}
+
+	return nil
+}
+
+// createBackup creates a backup before resize operation
+func createBackup(instanceName string) (string, error) {
+	backupDir, err := config.GetConfigDir()
+	if err != nil {
+		return "", err
+	}
+
+	backupsDir := filepath.Join(backupDir, "backups")
+	if err := os.MkdirAll(backupsDir, 0700); err != nil {
+		return "", err
+	}
+
+	diskPath, err := getDiskPathFromName(instanceName)
+	if err != nil {
+		return "", err
+	}
+
+	timestamp := time.Now().Format("20060102-150405")
+	backupFile := filepath.Join(backupsDir, fmt.Sprintf("%s-%s.qcow2", instanceName, timestamp))
+
+	cmd := exec.Command("qemu-img", "create", "-f", "qcow2", "-b", diskPath, backupFile)
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("backup creation failed: %w", err)
+	}
+
+	return backupFile, nil
+}
+
+// validateResizedDisk checks disk integrity after resize
+func validateResizedDisk(diskPath, expectedSize string) error {
+	info, err := os.Stat(diskPath)
+	if err != nil {
+		return fmt.Errorf("cannot stat disk: %w", err)
+	}
+
+	expectedBytes, err := parseSize(expectedSize)
+	if err != nil {
+		return err
+	}
+
+	if info.Size() < expectedBytes {
+		return fmt.Errorf("disk size smaller than expected (got %d, expected %d)", info.Size(), expectedBytes)
+	}
+
+	cmd := exec.Command("qemu-img", "check", diskPath)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("qcow2 validation failed: %w", err)
+	}
+
+	return nil
+}
+
+// resizeDiskSimple performs disk resize with safety checks
+func resizeDiskSimple(instanceName, newSize string) error {
+	inst, err := loadInstance(instanceName)
+	if err != nil {
+		return err
+	}
+
+	if inst.State != StateStopped {
+		return fmt.Errorf("instance %s must be stopped before resize (current state: %s)", instanceName, inst.State)
+	}
+
+	currentDisk, err := GetDiskInfo(instanceName)
+	if err != nil {
+		return err
+	}
+
+	if err := validateResize(currentDisk.CurrentSize, newSize); err != nil {
+		return err
+	}
+
+	_, err = createBackup(instanceName)
+	if err != nil {
+		return fmt.Errorf("failed to create backup: %w", err)
+	}
+
+	diskPath, err := getDiskPathFromName(instanceName)
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.Command("qemu-img", "resize", diskPath, newSize)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("qemu-img resize failed: %v\nOutput: %s", err, output)
+	}
+
+	if err := validateResizedDisk(diskPath, newSize); err != nil {
+		return fmt.Errorf("disk validation failed: %w", err)
+	}
+
+	inst.Disk = newSize
+	if err := saveInstance(inst); err != nil {
+		return fmt.Errorf("failed to update metadata: %w", err)
+	}
+
+	return nil
+}
+
+// getDiskPathFromName returns the disk path for an instance name
+func getDiskPathFromName(instanceName string) (string, error) {
+	instancesDir, err := config.GetInstancesDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(instancesDir, fmt.Sprintf("%s.qcow2", instanceName)), nil
 }
