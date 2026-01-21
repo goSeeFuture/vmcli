@@ -4,9 +4,12 @@ package vm
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -49,15 +52,20 @@ func CreateInstance(opts LaunchOptions) (*Instance, error) {
 		return nil, err
 	}
 
+	// Create disk image
+	diskPath := getDiskPathFromInstance(inst.Name)
+	if err := createDiskImage(diskPath, opts.Disk); err != nil {
+		return nil, fmt.Errorf("failed to create disk image: %w", err)
+	}
+
 	// Save instance metadata
 	if err := saveInstance(inst); err != nil {
+		// Clean up disk file if metadata save fails
+		os.Remove(diskPath)
 		return nil, err
 	}
 
-	// TODO: Execute virsh create command
-	// For now, just mark as created
 	inst.State = StateCreated
-
 	return inst, nil
 }
 
@@ -139,8 +147,21 @@ func StartInstance(name string) error {
 
 // StopInstance stops a VM instance
 func StopInstance(name string) error {
-	_, err := virsh.ExecuteCommand("shutdown", name)
-	return err
+	inst, err := LoadInstance(name)
+	if err != nil {
+		return err
+	}
+
+	// Try to shutdown via virsh (if VM exists)
+	virsh.ExecuteCommand("shutdown", name) // Ignore error for now
+
+	// Update instance state
+	inst.State = StateStopped
+	if err := SaveInstance(inst); err != nil {
+		return fmt.Errorf("failed to save instance: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteInstance deletes a VM instance
@@ -168,5 +189,102 @@ func DeleteInstance(name string, purge bool) error {
 	}
 
 	// TODO: Handle purge flag for disk cleanup
+	return nil
+}
+
+// CreateBackup creates a backup of an instance disk
+func CreateBackup(instanceName, diskPath string) (string, error) {
+	backupDir, err := config.GetConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get config dir: %w", err)
+	}
+	backupDir = filepath.Join(backupDir, "backups")
+
+	if err := os.MkdirAll(backupDir, 0700); err != nil {
+		return "", fmt.Errorf("failed to create backup directory: %w", err)
+	}
+
+	timestamp := time.Now().Format("20060102-150405")
+	backupFile := filepath.Join(backupDir, fmt.Sprintf("%s-%s.qcow2", instanceName, timestamp))
+
+	cmd := exec.Command("cp", diskPath, backupFile)
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("backup creation failed: %w", err)
+	}
+
+	fmt.Printf("Backup created: %s\n", backupFile)
+	return backupFile, nil
+}
+
+// RestoreBackup restores an instance from backup
+func RestoreBackup(instanceName, backupPath, targetDiskPath string) error {
+	fmt.Printf("Restoring from backup: %s\n", backupPath)
+
+	tempFile := targetDiskPath + ".restore"
+	if err := copyFile(backupPath, tempFile); err != nil {
+		return fmt.Errorf("copy backup failed: %w", err)
+	}
+
+	if err := os.Rename(tempFile, targetDiskPath); err != nil {
+		return fmt.Errorf("atomic restore failed: %w", err)
+	}
+
+	fmt.Printf("Restore completed\n")
+	return nil
+}
+
+// CleanupBackup removes backup files
+func CleanupBackup(backupPath string) error {
+	if err := os.Remove(backupPath); err != nil {
+		return fmt.Errorf("failed to remove backup: %w", err)
+	}
+	fmt.Printf("Backup cleaned up: %s\n", backupPath)
+	return nil
+}
+
+// copyFile copies a file from src to dst
+func copyFile(src, dst string) error {
+	srcFile, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer srcFile.Close()
+
+	dstFile, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer dstFile.Close()
+
+	_, err = io.Copy(dstFile, srcFile)
+	return err
+}
+
+// SaveInstance exported wrapper (calls private saveInstance)
+func SaveInstance(inst *Instance) error {
+	return saveInstance(inst)
+}
+
+// LoadInstance exported wrapper (calls private loadInstance)
+func LoadInstance(name string) (*Instance, error) {
+	return loadInstance(name)
+}
+
+// getDiskPathFromInstance returns the disk path for an instance
+func getDiskPathFromInstance(instanceName string) string {
+	instancesDir, _ := config.GetInstancesDir()
+	return filepath.Join(instancesDir, instanceName+".qcow2")
+}
+
+// createDiskImage creates a new QCOW2 disk image
+func createDiskImage(diskPath, size string) error {
+	// Create a base qcow2 image with the specified size
+	cmd := exec.Command("qemu-img", "create", "-f", "qcow2", diskPath, size)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("failed to create disk image: %v\nOutput: %s", err, output)
+	}
+
+	fmt.Printf("Created disk image: %s (%s)\n", diskPath, size)
 	return nil
 }

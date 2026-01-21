@@ -1,1 +1,22 @@
 .worktrees/
+
+# Binaries
+vmcli
+bin/
+
+# Go coverage
+*.out
+coverage.out
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+tmp/
+temp/

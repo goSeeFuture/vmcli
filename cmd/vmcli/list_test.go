@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/user/vmcli/pkg/vm"
@@ -17,13 +18,15 @@ func TestListCommand(t *testing.T) {
 	os.Setenv("HOME", tempDir)
 	defer os.Setenv("HOME", oldHome)
 
-	// Create a test instance
-	opts := vm.LaunchOptions{
-		Name:  "test-vm",
-		Image: "ubuntu:latest",
-		CPUs:  2,
+	// Create a test instance manually (without creating disk image)
+	inst := &vm.Instance{
+		Name:    "test-vm",
+		Image:   "ubuntu:latest",
+		State:   vm.StateCreating,
+		Created: time.Now(),
+		CPUs:    2,
 	}
-	inst, err := vm.CreateInstance(opts)
+	err := vm.SaveInstance(inst)
 	assert.NoError(t, err)
 	assert.NotNil(t, inst)
 

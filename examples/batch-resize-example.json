@@ -1,0 +1,12 @@
+{
+  "instances": {
+    "web-server": "50G",
+    "database": "100G",
+    "dev-vm": "20G"
+  },
+  "options": {
+    "continue_on_error": true,
+    "max_concurrency": 2,
+    "dry_run": false
+  }
+}
