@@ -46,11 +46,12 @@ type Instance struct {
 
 // LaunchOptions contains options for launching a VM instance
 type LaunchOptions struct {
-	Name      string
-	Image     string
-	CPUs      int
-	Memory    string
-	Disk      string
-	Network   string
-	CloudInit string
+	Name                string
+	Image               string
+	CPUs                int
+	Memory              string
+	Disk                string
+	Network             string
+	CloudInit           string
+	RegisterWithLibvirt bool // Register with libvirt for virt-manager visibility
 }

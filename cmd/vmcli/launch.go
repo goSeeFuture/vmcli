@@ -18,8 +18,9 @@ var launchCmd = &cobra.Command{
 
 If no name is provided, a unique name will be generated based on the image and timestamp.
 
-Example:
-  vmcli launch ubuntu:20.04 my-vm --cpus 2 --memory 4G`,
+Examples:
+  vmcli launch ubuntu:20.04 my-vm --cpus 2 --memory 4G
+  vmcli launch ubuntu:22.04 test-vm --disk 20G --libvirt`,
 	Args:              cobra.RangeArgs(1, 2),
 	ValidArgsFunction: completeLaunchArgs,
 	Run:               launchRun,
@@ -63,15 +64,17 @@ func buildLaunchOptions(cmd *cobra.Command, args []string) (*vm.LaunchOptions, e
 	disk, _ := cmd.Flags().GetString("disk")
 	network, _ := cmd.Flags().GetString("network")
 	cloudInit, _ := cmd.Flags().GetString("cloud-init")
+	registerLibvirt, _ := cmd.Flags().GetBool("libvirt")
 
 	return &vm.LaunchOptions{
-		Name:      name,
-		Image:     image,
-		CPUs:      cpus,
-		Memory:    memory,
-		Disk:      disk,
-		Network:   network,
-		CloudInit: cloudInit,
+		Name:                name,
+		Image:               image,
+		CPUs:                cpus,
+		Memory:              memory,
+		Disk:                disk,
+		Network:             network,
+		CloudInit:           cloudInit,
+		RegisterWithLibvirt: registerLibvirt,
 	}, nil
 }
 
@@ -84,8 +87,9 @@ func init() {
 	launchCmd.Flags().Int("cpus", 1, "Number of CPUs")
 	launchCmd.Flags().String("memory", "1G", "Memory size")
 	launchCmd.Flags().String("disk", "10G", "Disk size")
-	launchCmd.Flags().String("network", "nat", "Network type")
+	launchCmd.Flags().String("network", "default", "Network type (default, bridge, isolated)")
 	launchCmd.Flags().String("cloud-init", "", "Cloud-init config file")
+	launchCmd.Flags().Bool("libvirt", false, "Register with libvirt for virt-manager visibility")
 
 	launchCmd.RegisterFlagCompletionFunc("disk", completeDiskSizes)
 	launchCmd.RegisterFlagCompletionFunc("memory", completeDiskSizes)
@@ -95,7 +99,7 @@ func init() {
 }
 
 func completeNetworkTypes(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	networks := []string{"nat", "bridge", "isolated", "macvtap"}
+	networks := []string{"default", "bridge", "isolated", "macvtap"}
 	var result []string
 	for _, n := range networks {
 		if strings.HasPrefix(n, toComplete) {

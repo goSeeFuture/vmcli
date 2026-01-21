@@ -16,6 +16,7 @@ import (
 
 	"github.com/tailscale/hujson"
 	"github.com/user/vmcli/internal/config"
+	"github.com/user/vmcli/pkg/libvirt"
 	"github.com/user/vmcli/pkg/virsh"
 )
 
@@ -58,10 +59,28 @@ func CreateInstance(opts LaunchOptions) (*Instance, error) {
 		return nil, fmt.Errorf("failed to create disk image: %w", err)
 	}
 
+	// Register with libvirt if requested
+	if opts.RegisterWithLibvirt {
+		memoryMB, _ := libvirt.ParseMemory(opts.Memory)
+		if memoryMB <= 0 {
+			memoryMB = 1024
+		}
+
+		if err := libvirt.RegisterDomain(inst.Name, diskPath, opts.CPUs, memoryMB, opts.Network); err != nil {
+			log.Printf("Warning: Failed to register with libvirt: %v", err)
+		} else {
+			fmt.Printf("Registered with libvirt: %s\n", inst.Name)
+		}
+	}
+
 	// Save instance metadata
 	if err := saveInstance(inst); err != nil {
 		// Clean up disk file if metadata save fails
 		os.Remove(diskPath)
+		// Also unregister from libvirt
+		if opts.RegisterWithLibvirt {
+			libvirt.UnregisterDomain(inst.Name)
+		}
 		return nil, err
 	}
 
@@ -141,40 +160,61 @@ func loadInstance(name string) (*Instance, error) {
 
 // StartInstance starts a VM instance
 func StartInstance(name string) error {
-	_, err := virsh.ExecuteCommand("start", name)
-	return err
+	inst, err := loadInstance(name)
+	if err != nil {
+		return err
+	}
+
+	if inst.NetworkType != "" && inst.NetworkType != "default" {
+		if err := libvirt.StartDomain(name); err != nil {
+			return err
+		}
+	} else {
+		if _, err := virsh.ExecuteCommand("start", name); err != nil {
+			return err
+		}
+	}
+
+	inst.State = StateRunning
+	return saveInstance(inst)
 }
 
 // StopInstance stops a VM instance
 func StopInstance(name string) error {
-	inst, err := LoadInstance(name)
+	inst, err := loadInstance(name)
 	if err != nil {
 		return err
 	}
 
-	// Try to shutdown via virsh (if VM exists)
-	virsh.ExecuteCommand("shutdown", name) // Ignore error for now
-
-	// Update instance state
-	inst.State = StateStopped
-	if err := SaveInstance(inst); err != nil {
-		return fmt.Errorf("failed to save instance: %w", err)
+	if inst.NetworkType != "" && inst.NetworkType != "default" {
+		if err := libvirt.ShutdownDomain(name); err != nil {
+			libvirt.DestroyDomain(name)
+		}
+	} else {
+		virsh.ExecuteCommand("shutdown", name)
 	}
 
-	return nil
+	inst.State = StateStopped
+	return saveInstance(inst)
 }
 
 // DeleteInstance deletes a VM instance
 func DeleteInstance(name string, purge bool) error {
-	// Stop if running
-	if err := StopInstance(name); err != nil {
-		// Ignore error if already stopped
-	}
-
-	// Undefine the domain
-	_, err := virsh.ExecuteCommand("undefine", name)
+	inst, err := loadInstance(name)
 	if err != nil {
 		return err
+	}
+
+	// Stop if running
+	if inst.State == StateRunning {
+		StopInstance(name)
+	}
+
+	// Unregister from libvirt
+	if inst.NetworkType != "" && inst.NetworkType != "default" {
+		libvirt.UnregisterDomain(name)
+	} else {
+		virsh.ExecuteCommand("undefine", name)
 	}
 
 	// Remove metadata file
@@ -188,7 +228,12 @@ func DeleteInstance(name string, purge bool) error {
 		return err
 	}
 
-	// TODO: Handle purge flag for disk cleanup
+	// Remove disk file if purge
+	if purge {
+		diskPath := getDiskPathFromInstance(name)
+		os.Remove(diskPath)
+	}
+
 	return nil
 }
 
