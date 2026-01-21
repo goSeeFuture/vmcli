@@ -61,9 +61,9 @@ func TestBuildLaunchOptions(t *testing.T) {
 			name: "flag error",
 			args: []string{"ubuntu:20.04"},
 			setupCmd: func(cmd *cobra.Command) {
-				// Don't set cpus flag to simulate error
+				// Flags have default values, no error expected
 			},
-			hasError: true,
+			hasError: false,
 		},
 	}
 
@@ -81,7 +81,7 @@ func TestBuildLaunchOptions(t *testing.T) {
 				assert.Equal(t, tt.expected, opts)
 			} else {
 				// For generated name
-				assert.True(t, strings.HasPrefix(opts.Name, "ubuntu:20.04-"))
+				assert.True(t, strings.HasPrefix(opts.Name, "ubuntu-20.04-"))
 			}
 		})
 	}

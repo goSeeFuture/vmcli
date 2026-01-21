@@ -10,9 +10,10 @@ import (
 )
 
 var stopCmd = &cobra.Command{
-	Use:   "stop <name>",
-	Short: "Stop a VM instance",
-	Args:  cobra.ExactArgs(1),
+	Use:               "stop <name>",
+	Short:             "Stop a VM instance",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeInstanceNames,
 	Run: func(cmd *cobra.Command, args []string) {
 		name := args[0]
 		if err := vm.StopInstance(name); err != nil {

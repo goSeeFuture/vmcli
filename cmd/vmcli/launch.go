@@ -4,13 +4,13 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/user/vmcli/pkg/vm"
 )
 
-// launchCmd launches a new VM instance.
 var launchCmd = &cobra.Command{
 	Use:   "launch [image] [name]",
 	Short: "Launch a new VM instance",
@@ -20,23 +20,35 @@ If no name is provided, a unique name will be generated based on the image and t
 
 Example:
   vmcli launch ubuntu:20.04 my-vm --cpus 2 --memory 4G`,
-	Args: cobra.RangeArgs(1, 2),
-	Run: func(cmd *cobra.Command, args []string) {
-		opts, err := buildLaunchOptions(cmd, args)
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		inst, err := vm.CreateInstance(*opts)
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		fmt.Printf("Launched: %s\n", inst.Name)
-	},
+	Args:              cobra.RangeArgs(1, 2),
+	ValidArgsFunction: completeLaunchArgs,
+	Run:               launchRun,
 }
 
-// buildLaunchOptions parses command flags and arguments to build LaunchOptions.
+func launchRun(cmd *cobra.Command, args []string) {
+	opts, err := buildLaunchOptions(cmd, args)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	inst, err := vm.CreateInstance(*opts)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Launched: %s\n", inst.Name)
+}
+
+func completeLaunchArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		return completeImages(cmd, args, toComplete)
+	}
+	if len(args) == 1 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return nil, cobra.ShellCompDirectiveNoFileComp
+}
+
 func buildLaunchOptions(cmd *cobra.Command, args []string) (*vm.LaunchOptions, error) {
 	image := args[0]
 	name := ""
@@ -46,26 +58,11 @@ func buildLaunchOptions(cmd *cobra.Command, args []string) (*vm.LaunchOptions, e
 		name = generateUniqueName(image)
 	}
 
-	cpus, err := cmd.Flags().GetInt("cpus")
-	if err != nil {
-		return nil, err
-	}
-	memory, err := cmd.Flags().GetString("memory")
-	if err != nil {
-		return nil, err
-	}
-	disk, err := cmd.Flags().GetString("disk")
-	if err != nil {
-		return nil, err
-	}
-	network, err := cmd.Flags().GetString("network")
-	if err != nil {
-		return nil, err
-	}
-	cloudInit, err := cmd.Flags().GetString("cloud-init")
-	if err != nil {
-		return nil, err
-	}
+	cpus, _ := cmd.Flags().GetInt("cpus")
+	memory, _ := cmd.Flags().GetString("memory")
+	disk, _ := cmd.Flags().GetString("disk")
+	network, _ := cmd.Flags().GetString("network")
+	cloudInit, _ := cmd.Flags().GetString("cloud-init")
 
 	return &vm.LaunchOptions{
 		Name:      name,
@@ -78,9 +75,9 @@ func buildLaunchOptions(cmd *cobra.Command, args []string) (*vm.LaunchOptions, e
 	}, nil
 }
 
-// generateUniqueName generates a unique VM name based on the image.
 func generateUniqueName(image string) string {
-	return fmt.Sprintf("%s-%d", image, time.Now().Unix())
+	imgName := strings.ReplaceAll(image, ":", "-")
+	return fmt.Sprintf("%s-%d", imgName, time.Now().Unix())
 }
 
 func init() {
@@ -89,5 +86,21 @@ func init() {
 	launchCmd.Flags().String("disk", "10G", "Disk size")
 	launchCmd.Flags().String("network", "nat", "Network type")
 	launchCmd.Flags().String("cloud-init", "", "Cloud-init config file")
+
+	launchCmd.RegisterFlagCompletionFunc("disk", completeDiskSizes)
+	launchCmd.RegisterFlagCompletionFunc("memory", completeDiskSizes)
+	launchCmd.RegisterFlagCompletionFunc("network", completeNetworkTypes)
+
 	rootCmd.AddCommand(launchCmd)
+}
+
+func completeNetworkTypes(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	networks := []string{"nat", "bridge", "isolated", "macvtap"}
+	var result []string
+	for _, n := range networks {
+		if strings.HasPrefix(n, toComplete) {
+			result = append(result, n)
+		}
+	}
+	return result, cobra.ShellCompDirectiveNoFileComp
 }

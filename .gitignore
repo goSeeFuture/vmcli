@@ -1,8 +1,9 @@
 .worktrees/
 
 # Binaries
-vmcli
-bin/
+/bin/
+/bin/*
+/vmcli
 
 # Go coverage
 *.out
