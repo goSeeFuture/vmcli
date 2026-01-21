@@ -1,12 +1,14 @@
 package libvirt
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/digitalocean/go-libvirt"
+	"github.com/digitalocean/go-libvirt/socket/dialers"
 )
 
 type GuestExecResult struct {
@@ -19,7 +21,7 @@ type GuestExecResult struct {
 var libvirtConn *libvirt.Libvirt
 
 func connectLibvirt() (*libvirt.Libvirt, error) {
-	l := libvirt.NewWithDialer(nil)
+	l := libvirt.NewWithDialer(dialers.NewLocal())
 	if err := l.Connect(); err != nil {
 		return nil, fmt.Errorf("failed to connect to libvirt: %w", err)
 	}
@@ -125,6 +127,7 @@ func ExecuteGuestCommand(name string, command string, timeoutSeconds int) (Guest
 		return GuestExecResult{}, fmt.Errorf("failed to parse response: %w", err)
 	}
 
+	// Check for error
 	if errMsg, ok := response["error"]; ok {
 		if errMap, ok := errMsg.(map[string]interface{}); ok {
 			if desc, ok := errMap["desc"]; ok {
@@ -134,7 +137,13 @@ func ExecuteGuestCommand(name string, command string, timeoutSeconds int) (Guest
 		return GuestExecResult{}, fmt.Errorf("guest agent error: %v", errMsg)
 	}
 
-	pidData, ok := response["pid"]
+	// PID is inside "return" object
+	returnData, ok := response["return"].(map[string]interface{})
+	if !ok {
+		return GuestExecResult{}, fmt.Errorf("invalid response format: no return data")
+	}
+
+	pidData, ok := returnData["pid"]
 	if !ok {
 		return GuestExecResult{}, fmt.Errorf("no PID in response")
 	}
@@ -144,47 +153,94 @@ func ExecuteGuestCommand(name string, command string, timeoutSeconds int) (Guest
 		return GuestExecResult{}, fmt.Errorf("invalid PID type")
 	}
 
+	// Poll for command completion
+	execResult := GuestExecResult{}
+	maxAttempts := 60
+
+	// Wait for command to potentially complete before polling
 	time.Sleep(500 * time.Millisecond)
 
-	statusCmd := fmt.Sprintf(`{"execute":"guest-exec-status","arguments":{"pid":%d}}`, int(pid))
-	statusResult, err := l.QEMUDomainAgentCommand(domain, statusCmd, 30, 0)
-	if err != nil {
-		return GuestExecResult{}, fmt.Errorf("failed to get exit status: %w", err)
-	}
+	for i := 0; i < maxAttempts; i++ {
+		statusCmd := fmt.Sprintf(`{"execute":"guest-exec-status","arguments":{"pid":%d}}`, int(pid))
+		statusResult, err := l.QEMUDomainAgentCommand(domain, statusCmd, 5, 0)
 
-	if len(statusResult) == 0 || statusResult[0] == "" {
-		return GuestExecResult{}, fmt.Errorf("empty status response from guest agent")
-	}
+		// If error and not last attempt, retry after longer delay
+		if err != nil && i < maxAttempts-1 {
+			time.Sleep(200 * time.Millisecond)
+			statusResult, err = l.QEMUDomainAgentCommand(domain, statusCmd, 5, 0)
+		}
 
-	var statusResponse map[string]interface{}
-	if err := json.Unmarshal([]byte(statusResult[0]), &statusResponse); err != nil {
-		return GuestExecResult{}, fmt.Errorf("failed to parse status: %w", err)
-	}
+		// If still error, continue polling
+		if err != nil {
+			continue
+		}
 
-	execResult := GuestExecResult{}
+		if len(statusResult) == 0 || statusResult[0] == "" {
+			continue
+		}
 
-	if exitCode, ok := statusResponse["exitcode"]; ok {
-		if ec, ok := exitCode.(float64); ok {
-			execResult.ExitCode = int(ec)
-		} else if ec64, ok := exitCode.(int64); ok {
-			execResult.ExitCode64 = ec64
-			execResult.ExitCode = int(ec64)
+		var statusResponse map[string]interface{}
+		if err := json.Unmarshal([]byte(statusResult[0]), &statusResponse); err != nil {
+			continue
+		}
+
+		// Check if there's an error
+		if errMsg, ok := statusResponse["error"]; ok {
+			if _, ok := errMsg.(map[string]interface{}); ok {
+				if i > 0 {
+					if execResult.ExitCode != 0 || execResult.Stdout != "" || execResult.Stderr != "" {
+						return execResult, nil
+					}
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+
+		// Status data is inside "return" object
+		returnData, ok := statusResponse["return"].(map[string]interface{})
+		if !ok {
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+
+		// Check if command has exited
+		if exited, ok := returnData["exited"].(bool); ok && exited {
+			// Parse the completed status
+			if exitCode, ok := returnData["exitcode"]; ok {
+				if ec, ok := exitCode.(float64); ok {
+					execResult.ExitCode = int(ec)
+				} else if ec64, ok := exitCode.(int64); ok {
+					execResult.ExitCode64 = ec64
+					execResult.ExitCode = int(ec64)
+				}
+			}
+
+			if stdoutData, ok := returnData["out-data"]; ok {
+				if stdout, ok := stdoutData.(string); ok {
+					if data, err := base64.StdEncoding.DecodeString(stdout); err == nil {
+						execResult.Stdout = string(data)
+					} else {
+						execResult.Stdout = stdout
+					}
+				}
+			}
+
+			if stderrData, ok := returnData["err-data"]; ok {
+				if stderr, ok := stderrData.(string); ok {
+					if data, err := base64.StdEncoding.DecodeString(stderr); err == nil {
+						execResult.Stderr = string(data)
+					} else {
+						execResult.Stderr = stderr
+					}
+				}
+			}
+
+			return execResult, nil
 		}
 	}
 
-	if stdoutData, ok := statusResponse["stdout-data"]; ok {
-		if stdout, ok := stdoutData.(string); ok {
-			execResult.Stdout = stdout
-		}
-	}
-
-	if stderrData, ok := statusResponse["stderr-data"]; ok {
-		if stderr, ok := stderrData.(string); ok {
-			execResult.Stderr = stderr
-		}
-	}
-
-	return execResult, nil
+	return GuestExecResult{}, fmt.Errorf("command did not complete within timeout")
 }
 
 func DomainExists(name string) (bool, error) {
