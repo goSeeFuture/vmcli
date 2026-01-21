@@ -34,6 +34,8 @@ func isCompletionMode() bool {
 	args := os.Args
 	for _, arg := range args {
 		if arg == "completion" ||
+			arg == "__complete" ||
+			arg == "__completeNoDesc" ||
 			strings.HasPrefix(arg, "--generate-completion") ||
 			strings.HasPrefix(arg, "completion=") {
 			return true
