@@ -4,8 +4,11 @@ package vm
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/user/vmcli/internal/config"
 	"github.com/user/vmcli/pkg/libvirt"
 )
 
@@ -173,4 +176,109 @@ func formatMemoryKB(kb int64) string {
 		return fmt.Sprintf("%dM", kb/1024)
 	}
 	return fmt.Sprintf("%dK", kb)
+}
+
+// UnimportOptions contains options for unimporting a VM
+type UnimportOptions struct {
+	Name  string
+	Force bool
+}
+
+// UnimportResult represents the result of an unimport operation
+type UnimportResult struct {
+	Name    string
+	Success bool
+	Message string
+}
+
+// UnimportVM removes a VM from vmcli management
+func UnimportVM(name string, force bool) (*UnimportResult, error) {
+	result := &UnimportResult{
+		Name: name,
+	}
+
+	// Load instance to verify it exists and is imported
+	inst, err := loadInstance(name)
+	if err != nil {
+		return nil, fmt.Errorf("VM '%s' not found in vmcli", name)
+	}
+
+	if !inst.Imported {
+		return nil, fmt.Errorf("VM '%s' is not an imported VM", name)
+	}
+
+	// Remove the instance metadata file
+	instancesDir, err := config.GetInstancesDir()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get instances dir: %w", err)
+	}
+
+	metadataPath := filepath.Join(instancesDir, name+".json")
+	if _, err := os.Stat(metadataPath); os.IsNotExist(err) {
+		return nil, fmt.Errorf("metadata file not found: %s", metadataPath)
+	}
+
+	// Confirmation (unless force flag is set)
+	if !force {
+		fmt.Printf("Unimporting '%s' will remove it from vmcli management.\n", name)
+		fmt.Printf("The VM will remain in libvirt and can be re-imported later.\n")
+		fmt.Printf("Are you sure you want to continue? [y/N]: ")
+
+		var response string
+		fmt.Scanln(&response)
+		if response != "y" && response != "Y" {
+			result.Success = false
+			result.Message = "cancelled by user"
+			return result, nil
+		}
+	}
+
+	// Remove metadata file
+	if err := os.Remove(metadataPath); err != nil {
+		return nil, fmt.Errorf("failed to remove metadata: %w", err)
+	}
+
+	result.Success = true
+	fmt.Printf("Unimported: %s\n", name)
+
+	return result, nil
+}
+
+// UnimportAllVMs removes all imported VMs from vmcli management
+func UnimportAllVMs(force bool) ([]UnimportResult, error) {
+	instancesDir, err := config.GetInstancesDir()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get instances dir: %w", err)
+	}
+
+	files, err := filepath.Glob(filepath.Join(instancesDir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+
+	var results []UnimportResult
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".json")
+		inst, err := loadInstance(name)
+		if err != nil {
+			continue
+		}
+
+		if !inst.Imported {
+			continue
+		}
+
+		result, err := UnimportVM(name, force)
+		if err != nil {
+			results = append(results, UnimportResult{
+				Name:    name,
+				Success: false,
+				Message: err.Error(),
+			})
+		} else {
+			results = append(results, *result)
+		}
+	}
+
+	return results, nil
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -628,7 +629,13 @@ func GetDomainDetail(name string) (*DomainDetail, error) {
 		if err == nil {
 			detail.DiskSize = fileInfo.Size()
 		}
-		detail.DiskFormat = getDiskFormat(diskPath)
+		diskInfo, _ := GetDiskInfo(diskPath)
+		if diskInfo != nil {
+			detail.DiskFormat = diskInfo.Format
+			if detail.DiskSize == 0 {
+				detail.DiskSize = diskInfo.VirtualSize
+			}
+		}
 	}
 
 	// Get network from XML
@@ -679,21 +686,83 @@ func GetDiskPathFromDomain(name string) (string, error) {
 	return "", fmt.Errorf("disk path not found")
 }
 
-// getDiskFormat detects the disk format using qemu-img
-func getDiskFormat(diskPath string) string {
+// DiskInfo contains detailed disk information
+type DiskInfo struct {
+	Path        string
+	Format      string
+	VirtualSize int64 // Virtual size in bytes
+	ActualSize  int64 // Actual allocated size in bytes
+	Encryption  string
+}
+
+// GetDiskInfo returns detailed disk information using qemu-img
+func GetDiskInfo(diskPath string) (*DiskInfo, error) {
+	info := &DiskInfo{
+		Path: diskPath,
+	}
+
+	// Get file info as fallback
+	fileInfo, err := os.Stat(diskPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to stat disk file: %w", err)
+	}
+	info.ActualSize = fileInfo.Size()
+
+	// Get qemu-img info
 	cmd := exec.Command("qemu-img", "info", "--output=json", diskPath)
 	output, err := cmd.Output()
 	if err != nil {
-		return "unknown"
+		return info, nil // Return what we have
 	}
 
-	// Parse JSON to get format
-	if strings.Contains(string(output), `"format": "qcow2"`) {
-		return "qcow2"
-	} else if strings.Contains(string(output), `"format": "raw"`) {
-		return "raw"
+	outputStr := string(output)
+
+	// Parse format
+	if strings.Contains(outputStr, `"format": "qcow2"`) {
+		info.Format = "qcow2"
+	} else if strings.Contains(outputStr, `"format": "raw"`) {
+		info.Format = "raw"
+	} else if strings.Contains(outputStr, `"format": "vmdk"`) {
+		info.Format = "vmdk"
+	} else {
+		info.Format = "unknown"
 	}
-	return "unknown"
+
+	// Parse virtual size (looking for "virtual size: N (X bytes)")
+	virtualSizePattern := `"virtual-size": (\d+)`
+	re := regexp.MustCompile(virtualSizePattern)
+	matches := re.FindStringSubmatch(outputStr)
+	if len(matches) >= 2 {
+		fmt.Sscanf(matches[1], "%d", &info.VirtualSize)
+	}
+
+	// If virtual size not found, use actual size
+	if info.VirtualSize == 0 {
+		info.VirtualSize = info.ActualSize
+	}
+
+	// Parse actual size from on-disk size
+	actualSizeRe := regexp.MustCompile(`"actual-size": (\d+)`)
+	matches = actualSizeRe.FindStringSubmatch(outputStr)
+	if len(matches) >= 2 {
+		fmt.Sscanf(matches[1], "%d", &info.ActualSize)
+	}
+
+	// Check for encryption
+	if strings.Contains(outputStr, `"encrypted": true`) {
+		info.Encryption = "yes"
+	}
+
+	return info, nil
+}
+
+// GetDiskFormat detects the disk format using qemu-img
+func GetDiskFormat(diskPath string) string {
+	info, err := GetDiskInfo(diskPath)
+	if err != nil {
+		return "unknown"
+	}
+	return info.Format
 }
 
 // GetNetworkFromDomain extracts the network type from domain XML

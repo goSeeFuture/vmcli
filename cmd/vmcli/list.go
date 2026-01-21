@@ -97,7 +97,7 @@ Examples:
 		w.Flush()
 
 		if listAll {
-			fmt.Fprintf(os.Stderr, "\nTotal: %d instances (%d from libvirt, %d from multipass)\n",
+			fmt.Fprintf(os.Stderr, "\nTotal: %d instances (%d from libvirt, %d by self)\n",
 				len(instances), countImported(instances), len(instances)-countImported(instances))
 		}
 	},
