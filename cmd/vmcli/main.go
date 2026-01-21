@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/user/vmcli/internal/logger"
@@ -19,11 +21,25 @@ func main() {
 		log.Fatal("Failed to initialize logger:", err)
 	}
 
-	checkInterruptedOperations()
+	if !isCompletionMode() {
+		checkInterruptedOperations()
+	}
 
 	if err := rootCmd.Execute(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func isCompletionMode() bool {
+	args := os.Args
+	for _, arg := range args {
+		if arg == "completion" ||
+			strings.HasPrefix(arg, "--generate-completion") ||
+			strings.HasPrefix(arg, "completion=") {
+			return true
+		}
+	}
+	return false
 }
 
 func checkInterruptedOperations() {
