@@ -22,7 +22,6 @@ type DomainXML struct {
 	VCPU       VCPU     `xml:"vcpu"`
 	OS         OS       `xml:"os"`
 	Features   Features `xml:"features"`
-	CPU        CPU      `xml:"cpu"`
 	Clock      Clock    `xml:"clock"`
 	OnPowerOff string   `xml:"on_poweroff"`
 	OnReboot   string   `xml:"on_reboot"`
@@ -64,11 +63,6 @@ type Boot struct {
 type Features struct {
 	ACPI *struct{} `xml:"acpi"`
 	APIC *struct{} `xml:"apic"`
-}
-
-// CPU represents CPU configuration
-type CPU struct {
-	Mode string `xml:"mode,attr"`
 }
 
 // Clock represents clock configuration
@@ -177,6 +171,23 @@ func GenerateDomainXML(name, diskPath string, cpus int, memoryMB int64, networkT
 		OnPowerOff: "destroy",
 		OnReboot:   "restart",
 		OnCrash:    "restart",
+		OS: OS{
+			Type: Type{
+				Arch:    "x86_64",
+				Machine: "q35",
+				Value:   "hvm",
+			},
+			BootDevices: []Boot{
+				{Dev: "hd"},
+			},
+		},
+		Features: Features{
+			ACPI: new(struct{}),
+			APIC: new(struct{}),
+		},
+		Clock: Clock{
+			Offset: "utc",
+		},
 		Devices: Devices{
 			Disks: []Disk{
 				{

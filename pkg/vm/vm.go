@@ -66,8 +66,9 @@ func CreateInstance(opts LaunchOptions) (*Instance, error) {
 			memoryMB = 1024
 		}
 
+		fmt.Printf("Registering with libvirt...\n")
 		if err := libvirt.RegisterDomain(inst.Name, diskPath, opts.CPUs, memoryMB, opts.Network); err != nil {
-			log.Printf("Warning: Failed to register with libvirt: %v", err)
+			fmt.Printf("Warning: Failed to register with libvirt: %v\n", err)
 		} else {
 			fmt.Printf("Registered with libvirt: %s\n", inst.Name)
 		}
