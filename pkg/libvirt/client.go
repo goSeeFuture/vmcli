@@ -19,6 +19,7 @@ type GuestExecResult struct {
 }
 
 var libvirtConn *libvirt.Libvirt
+var connError error
 
 func connectLibvirt() (*libvirt.Libvirt, error) {
 	l := libvirt.NewWithDialer(dialers.NewLocal())
@@ -29,11 +30,14 @@ func connectLibvirt() (*libvirt.Libvirt, error) {
 }
 
 func getLibvirtConn() (*libvirt.Libvirt, error) {
-	if libvirtConn == nil {
+	// Always try to (re)connect if we have no connection or had an error
+	if libvirtConn == nil || connError != nil {
+		connError = nil
 		var err error
 		libvirtConn, err = connectLibvirt()
 		if err != nil {
-			return nil, err
+			connError = err
+			return nil, fmt.Errorf("libvirt connection failed: %w\nHint: Run 'groups' and ensure your user is in the 'libvirt' group.\nIf not, run: sudo usermod -aG libvirt $USER && newgrp libvirt", err)
 		}
 	}
 	return libvirtConn, nil

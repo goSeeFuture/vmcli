@@ -13,6 +13,7 @@ A Go-based CLI tool that provides a multipass-compatible interface for managing 
 - **Import Existing VMs**: Bring virt-manager/libvirt VMs under vmcli management
 - **IP Address Detection**: Automatically detect and display VM IP addresses
 - **Detailed Instance Views**: Show CPU, memory, disk, and source information
+- **QEMU Guest Agent Support**: Execute commands in VMs via libvirt (no SSH setup required)
 
 ## Installation
 
@@ -159,102 +160,72 @@ vmcli unimport --all -f
 
 ### exec - Execute Command in VM
 
-Execute a command in a running VM instance via SSH.
+Execute a command in a running VM instance via QEMU Guest Agent (recommended) or SSH (fallback).
 
 ```bash
 vmcli exec <name> <command> [args...]
 ```
 
-**Methods of Authentication:**
+**Execution Methods (in priority order):**
 
-1. **Public Key (Recommended)**: SSH keys are set up automatically by cloud-init for VMs created by vmcli. For imported VMs, you need to manually add your SSH key:
-   ```bash
-   # First time setup for imported VM (requires password or console access)
-   cat ~/.ssh/id_ed25519.pub | vmcli exec master -u root -p 123123 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
-
-   # After SSH key is set up, use without password
-   vmcli exec master hostname
-   ```
-
-2. **Password (requires sshpass)**:
-   ```bash
-   vmcli exec my-vm -u root -p 123123 whoami
-   ```
-
-**For master VM (imported from virt-manager):**
-
-The master VM has root password `123123`. To set up SSH key access:
-
-```bash
-# Add your SSH public key to master
-cat ~/.ssh/id_ed25519.pub | vmcli exec master -u root -p 123123 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
-
-# Now you can execute commands without password
-vmcli exec master hostname
-vmcli exec master uname -a
-vmcli exec master df -h
-```
-
-**Examples:**
-```bash
-# Get VM hostname (after SSH key setup)
-vmcli exec master hostname
-
-# List files in /var/log
-vmcli exec master ls -la /var/log
-
-# Run apt update with password
-vmcli exec master -u root -p 123123 apt update
-
-# Execute shell command with arguments
-vmcli exec master bash -c "echo \$HOME && pwd"
-
-# Check disk usage
-vmcli exec master df -h
-```
+1. **QEMU Guest Agent (Recommended)**: Direct communication via libvirt, no SSH setup needed
+2. **SSH Public Key**: Falls back to SSH if guest agent is unavailable
+3. **SSH Password**: If sshpass is installed
 
 **Requirements:**
-- VM must be running and have an IP address
-- For password auth: `sshpass` package (`sudo apt install sshpass`)
-- SSH port (22) must be accessible from the host
 
-**Troubleshooting:**
-If you see "Permission denied":
-1. Make sure VM is running: `vmcli list`
-2. For imported VMs, set up SSH key first (see above)
-3. Or use password authentication: `vmcli exec <name> -u root -p <password> <command>`
+- **For Guest Agent**: 
+  - Your user must be in the `libvirt` group: `sudo usermod -aG libvirt $USER && newgrp libvirt`
+  - VM must have `qemu-guest-agent` installed and running
+- **For SSH Fallback**:
+  - VM must be running and have an IP address
+  - SSH port (22) must be accessible
 
-### libvirt - Libvirt Management Commands
-
-**Prerequisites:**
-- VM must be running and have an IP address
-- SSH must be configured with public key authentication
-- Your SSH public key (~/.ssh/id_ed25519.pub) must be in the VM's authorized_keys
-
-**For VMs created by vmcli:** SSH keys are set up automatically by cloud-init.
-
-**For imported VMs:** You need to manually add your SSH key:
+**Install QEMU Guest Agent in VM:**
 ```bash
-cat ~/.ssh/id_ed25519.pub | vmcli exec <name> -- 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+# Inside the VM:
+sudo apt install qemu-guest-agent
+sudo systemctl enable --now qemu-guest-agent
 ```
 
 **Examples:**
 ```bash
-# Get VM hostname
-vmcli exec my-vm -- hostname
+# Simple command execution (uses guest agent automatically)
+vmcli exec master hostname
 
-# List files in /var/log
-vmcli exec my-vm -- -- ls -la /var/log
+# Commands with arguments
+vmcli exec master cat /etc/os-release
 
-# Run apt update
-vmcli exec my-vm -- sudo apt update
+# List files
+vmcli exec master ls -la /var/log
 
-# Execute shell command
-vmcli exec my-vm -- bash -c "echo \$HOME && pwd"
+# Force SSH mode (skip guest agent)
+vmcli exec master -s whoami
 
-# Use different user
-vmcli exec my-vm -u root -- whoami
+# Use password authentication (requires sshpass)
+vmcli exec master -u root -p 123123 whoami
 ```
+
+**First Time Setup for Imported VMs:**
+
+If guest agent is not available and you need SSH access:
+```bash
+# Add your SSH public key (requires password or console access)
+cat ~/.ssh/id_ed25519.pub | vmcli exec master -u root -p 123123 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+
+# Or use password each time
+vmcli exec master -u root -p 123123 apt update
+```
+
+**Flags:**
+- `-u, --user string`: SSH user (default: ubuntu)
+- `-p, --password string`: SSH password (requires sshpass)
+- `-s, --ssh`: Force SSH mode, skip guest agent
+
+**Troubleshooting:**
+- If guest agent fails: Check VM is running and qemu-guest-agent is installed
+- If SSH fails: Ensure VM has IP address and SSH is accessible
+- Permission issues: `sudo usermod -aG libvirt $USER && newgrp libvirt`
 
 ### libvirt - Libvirt Management Commands
 
@@ -493,6 +464,15 @@ go fmt ./... && go vet ./... && go test ./...
 - libvirt with virsh (libvirtd daemon running)
 - qemu-img (from qemu-utils)
 - User with libvirt management permissions
+
+### User Permissions
+
+For QEMU Guest Agent support, your user must be in the `libvirt` group:
+
+```bash
+sudo usermod -aG libvirt $USER
+newgrp libvirt
+```
 
 ### Required Packages (Debian/Ubuntu)
 
