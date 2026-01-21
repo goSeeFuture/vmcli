@@ -4,6 +4,7 @@ package libvirt
 import (
 	"encoding/xml"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -543,4 +544,346 @@ func ParseMemory(memStr string) (int64, error) {
 	}
 
 	return int64(num * multiplier), nil
+}
+
+// DomainDetail holds detailed information about a libvirt domain
+type DomainDetail struct {
+	Name       string
+	UUID       string
+	State      string
+	CPUs       int
+	Memory     int64 // in KB
+	MaxMemory  int64 // in KB
+	DiskPath   string
+	DiskSize   int64 // in bytes
+	DiskFormat string
+	Network    string
+	IPAddress  string
+}
+
+// GetDomainDetail returns detailed information about a domain for import
+func GetDomainDetail(name string) (*DomainDetail, error) {
+	detail := &DomainDetail{
+		Name: name,
+	}
+
+	// Get domain info
+	output, err := ExecuteVirsh("dominfo", name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get domain info: %w", err)
+	}
+
+	lines := strings.Split(output, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Id:") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[1] != "-" {
+				detail.UUID = fields[1]
+			}
+		} else if strings.HasPrefix(line, "UUID:") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				detail.UUID = fields[1]
+			}
+		} else if strings.HasPrefix(line, "State:") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				// Join all fields after "State:" to get full state (e.g., "shut off")
+				if len(fields) > 2 {
+					detail.State = strings.Join(fields[1:], " ")
+				} else {
+					detail.State = fields[1]
+				}
+			}
+		} else if strings.HasPrefix(line, "Max memory:") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 {
+				fmt.Sscanf(fields[2], "%d", &detail.MaxMemory)
+				detail.Memory = detail.MaxMemory
+			}
+		} else if strings.HasPrefix(line, "Used memory:") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 {
+				fmt.Sscanf(fields[2], "%d", &detail.Memory)
+			}
+		} else if strings.HasPrefix(line, "VCPU(s):") || strings.HasPrefix(line, "CPU(s):") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				fmt.Sscanf(fields[1], "%d", &detail.CPUs)
+			}
+		}
+	}
+
+	// Get disk path from domain XML
+	diskPath, err := GetDiskPathFromDomain(name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get disk path: %w", err)
+	}
+	detail.DiskPath = diskPath
+
+	// Get disk size
+	if diskPath != "" {
+		fileInfo, err := os.Stat(diskPath)
+		if err == nil {
+			detail.DiskSize = fileInfo.Size()
+		}
+		detail.DiskFormat = getDiskFormat(diskPath)
+	}
+
+	// Get network from XML
+	network, _ := GetNetworkFromDomain(name)
+	detail.Network = network
+
+	// Get IP address if VM is running
+	ip, _ := GetDomainIPAddress(name)
+	detail.IPAddress = ip
+
+	return detail, nil
+}
+
+// GetDiskPathFromDomain extracts the disk path from domain XML
+func GetDiskPathFromDomain(name string) (string, error) {
+	output, err := ExecuteVirsh("dumpxml", name)
+	if err != nil {
+		return "", err
+	}
+
+	// Look for <source file='...'>
+	lines := strings.Split(output, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "<source file=") {
+			// Extract file path from: <source file='path' or <source file="path"
+			idx := strings.Index(line, "file=")
+			if idx >= 0 {
+				filePart := line[idx+5:] // skip file= to start at quote
+				// Find closing quote
+				if filePart[0] == '"' || filePart[0] == '\'' {
+					quoteChar := filePart[0]
+					endIdx := -1
+					for i := 1; i < len(filePart); i++ {
+						if filePart[i] == quoteChar {
+							endIdx = i
+							break
+						}
+					}
+					if endIdx > 0 {
+						return filePart[1:endIdx], nil
+					}
+				}
+			}
+		}
+	}
+
+	return "", fmt.Errorf("disk path not found")
+}
+
+// getDiskFormat detects the disk format using qemu-img
+func getDiskFormat(diskPath string) string {
+	cmd := exec.Command("qemu-img", "info", "--output=json", diskPath)
+	output, err := cmd.Output()
+	if err != nil {
+		return "unknown"
+	}
+
+	// Parse JSON to get format
+	if strings.Contains(string(output), `"format": "qcow2"`) {
+		return "qcow2"
+	} else if strings.Contains(string(output), `"format": "raw"`) {
+		return "raw"
+	}
+	return "unknown"
+}
+
+// GetNetworkFromDomain extracts the network type from domain XML
+func GetNetworkFromDomain(name string) (string, error) {
+	output, err := ExecuteVirsh("domxml-to-native", "qemu-argv", name)
+	if err != nil {
+		return "default", err
+	}
+
+	if strings.Contains(output, "-netdev") && strings.Contains(output, "bridge") {
+		return "bridge", nil
+	}
+	return "default", nil
+}
+
+// GetDomainIPAddress returns the IP address of a domain
+func GetDomainIPAddress(name string) (string, error) {
+	// First try domifaddr for running VMs
+	output, err := ExecuteVirsh("domifaddr", name)
+	if err == nil {
+		lines := strings.Split(output, "\n")
+		for _, line := range lines {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.Contains(line, "ipv4") {
+				fields := strings.Fields(line)
+				if len(fields) >= 4 {
+					ip := fields[3]
+					if strings.Contains(ip, "/") {
+						ip = ip[:strings.Index(ip, "/")]
+					}
+					if net.ParseIP(ip) != nil {
+						return ip, nil
+					}
+				}
+			}
+		}
+	}
+
+	// Fallback: try to get IP from DHCP lease files using MAC address
+	mac, err := GetDomainMAC(name)
+	if err == nil && mac != "" {
+		ip, _ := getIPFromDHCPLeases(mac)
+		if ip != "" {
+			return ip, nil
+		}
+	}
+
+	// Fallback: try to get IP from ARP table using MAC address
+	if mac != "" {
+		ip, _ := getIPFromARP(mac)
+		if ip != "" {
+			return ip, nil
+		}
+	}
+
+	return "", nil
+}
+
+// getIPFromDHCPLeases looks up the IP address from DHCP lease files based on MAC address
+func getIPFromDHCPLeases(mac string) (string, error) {
+	mac = strings.ToLower(mac)
+
+	// Common locations for DHCP lease files
+	leasePaths := []string{
+		"/var/lib/libvirt/dnsmasq/default.leases",
+		"/var/lib/libvirt/dnsmasq/virbr0.leases",
+		"/var/lib/libvirt/dnsmasq/" + mac + ".leases",
+	}
+
+	for _, path := range leasePaths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+
+		lines := strings.Split(string(data), "\n")
+		for _, line := range lines {
+			fields := strings.Fields(line)
+			if len(fields) >= 5 {
+				// Format: expiry_time mac_address hostname ip_address client_id
+				leaseMac := strings.ToLower(fields[1])
+				if leaseMac == mac {
+					ip := fields[3]
+					if net.ParseIP(ip) != nil {
+						return ip, nil
+					}
+				}
+			}
+		}
+	}
+
+	return "", nil
+}
+
+// GetDomainMAC returns the MAC address of a domain
+func GetDomainMAC(name string) (string, error) {
+	output, err := ExecuteVirsh("dumpxml", name)
+	if err != nil {
+		return "", err
+	}
+
+	lines := strings.Split(output, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "<mac address=") {
+			idx := strings.Index(line, "address=")
+			if idx >= 0 {
+				macPart := line[idx+8:]
+				if len(macPart) >= 17 && (macPart[0] == '"' || macPart[0] == '\'') {
+					return macPart[1:18], nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("MAC address not found")
+}
+
+// getIPFromARP looks up the IP address for a given MAC address in the ARP table
+func getIPFromARP(mac string) (string, error) {
+	// Normalize MAC format
+	mac = strings.ToLower(mac)
+
+	// Try reading from /proc/net/arp
+	data, err := os.ReadFile("/proc/net/arp")
+	if err == nil {
+		lines := strings.Split(string(data), "\n")
+		for _, line := range lines[1:] { // Skip header
+			fields := strings.Fields(line)
+			if len(fields) >= 4 {
+				arpMac := strings.ToLower(fields[3])
+				if arpMac == mac {
+					ip := fields[0]
+					if net.ParseIP(ip) != nil && ip != "0.0.0.0" {
+						return ip, nil
+					}
+				}
+			}
+		}
+	}
+
+	// Try using arp command as fallback
+	cmd := exec.Command("arp", "-n", "-e")
+	output, err := cmd.Output()
+	if err == nil {
+		lines := strings.Split(string(output), "\n")
+		for _, line := range lines {
+			fields := strings.Fields(line)
+			if len(fields) >= 5 {
+				arpMac := strings.ToLower(fields[4])
+				if arpMac == mac {
+					ip := fields[0]
+					if net.ParseIP(ip) != nil && ip != "?" {
+						return ip, nil
+					}
+				}
+			}
+		}
+	}
+
+	return "", nil
+}
+
+// ListAllDomains returns all domains from libvirt
+func ListAllDomains() ([]string, error) {
+	output, err := ExecuteVirsh("list", "--all", "--name")
+	if err != nil {
+		return nil, fmt.Errorf("failed to list domains: %w", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	var domains []string
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			domains = append(domains, line)
+		}
+	}
+	return domains, nil
+}
+
+// IsVMExists checks if a VM exists in libvirt
+func IsVMExists(name string) bool {
+	domains, err := ListAllDomains()
+	if err != nil {
+		return false
+	}
+	for _, d := range domains {
+		if d == name {
+			return true
+		}
+	}
+	return false
 }

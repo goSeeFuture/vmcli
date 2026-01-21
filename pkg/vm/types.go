@@ -42,6 +42,9 @@ type Instance struct {
 	ResizeCompleted  *time.Time `json:"resize_completed,omitempty"`
 	ResizeError      string     `json:"resize_error,omitempty"`
 	BackupPath       string     `json:"backup_path,omitempty"`
+	Imported         bool       `json:"imported,omitempty"`
+	ImportedFrom     string     `json:"imported_from,omitempty"`
+	OriginalUUID     string     `json:"original_uuid,omitempty"`
 }
 
 // LaunchOptions contains options for launching a VM instance

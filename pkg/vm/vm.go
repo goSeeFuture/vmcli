@@ -129,10 +129,38 @@ func ListInstances() ([]*Instance, error) {
 			log.Printf("Warning: failed to load instance from %s: %v", file, err)
 			continue // Skip corrupted files
 		}
+
+		// Refresh IP address from libvirt for imported VMs that are running
+		if inst.Imported {
+			ip := refreshInstanceIP(inst.Name)
+			if ip != "" {
+				// Update IP if changed
+				if inst.IPAddress != ip {
+					inst.IPAddress = ip
+					saveInstance(inst) // Save to metadata
+				}
+			}
+		}
+
 		instances = append(instances, inst)
 	}
 
 	return instances, nil
+}
+
+// refreshInstanceIP gets the current IP address from libvirt for a running VM
+func refreshInstanceIP(name string) string {
+	if !libvirt.IsVMExists(name) {
+		return ""
+	}
+
+	state, err := libvirt.GetDomainState(name)
+	if err != nil || !strings.Contains(strings.ToLower(state), "running") {
+		return ""
+	}
+
+	ip, _ := libvirt.GetDomainIPAddress(name)
+	return ip
 }
 
 // loadInstance loads instance metadata from JSON file
