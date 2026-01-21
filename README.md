@@ -157,6 +157,105 @@ vmcli unimport master -f
 vmcli unimport --all -f
 ```
 
+### exec - Execute Command in VM
+
+Execute a command in a running VM instance via SSH.
+
+```bash
+vmcli exec <name> <command> [args...]
+```
+
+**Methods of Authentication:**
+
+1. **Public Key (Recommended)**: SSH keys are set up automatically by cloud-init for VMs created by vmcli. For imported VMs, you need to manually add your SSH key:
+   ```bash
+   # First time setup for imported VM (requires password or console access)
+   cat ~/.ssh/id_ed25519.pub | vmcli exec master -u root -p 123123 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+
+   # After SSH key is set up, use without password
+   vmcli exec master hostname
+   ```
+
+2. **Password (requires sshpass)**:
+   ```bash
+   vmcli exec my-vm -u root -p 123123 whoami
+   ```
+
+**For master VM (imported from virt-manager):**
+
+The master VM has root password `123123`. To set up SSH key access:
+
+```bash
+# Add your SSH public key to master
+cat ~/.ssh/id_ed25519.pub | vmcli exec master -u root -p 123123 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+
+# Now you can execute commands without password
+vmcli exec master hostname
+vmcli exec master uname -a
+vmcli exec master df -h
+```
+
+**Examples:**
+```bash
+# Get VM hostname (after SSH key setup)
+vmcli exec master hostname
+
+# List files in /var/log
+vmcli exec master ls -la /var/log
+
+# Run apt update with password
+vmcli exec master -u root -p 123123 apt update
+
+# Execute shell command with arguments
+vmcli exec master bash -c "echo \$HOME && pwd"
+
+# Check disk usage
+vmcli exec master df -h
+```
+
+**Requirements:**
+- VM must be running and have an IP address
+- For password auth: `sshpass` package (`sudo apt install sshpass`)
+- SSH port (22) must be accessible from the host
+
+**Troubleshooting:**
+If you see "Permission denied":
+1. Make sure VM is running: `vmcli list`
+2. For imported VMs, set up SSH key first (see above)
+3. Or use password authentication: `vmcli exec <name> -u root -p <password> <command>`
+
+### libvirt - Libvirt Management Commands
+
+**Prerequisites:**
+- VM must be running and have an IP address
+- SSH must be configured with public key authentication
+- Your SSH public key (~/.ssh/id_ed25519.pub) must be in the VM's authorized_keys
+
+**For VMs created by vmcli:** SSH keys are set up automatically by cloud-init.
+
+**For imported VMs:** You need to manually add your SSH key:
+```bash
+cat ~/.ssh/id_ed25519.pub | vmcli exec <name> -- 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
+```
+
+**Examples:**
+```bash
+# Get VM hostname
+vmcli exec my-vm -- hostname
+
+# List files in /var/log
+vmcli exec my-vm -- -- ls -la /var/log
+
+# Run apt update
+vmcli exec my-vm -- sudo apt update
+
+# Execute shell command
+vmcli exec my-vm -- bash -c "echo \$HOME && pwd"
+
+# Use different user
+vmcli exec my-vm -u root -- whoami
+```
+
 ### libvirt - Libvirt Management Commands
 
 Manage libvirt integration and view libvirt resources.
