@@ -21,8 +21,10 @@ type InstanceInfo struct {
 	Load         string    `json:"load,omitempty"`
 	DiskUsage    string    `json:"disk_usage,omitempty"`
 	DiskTotal    string    `json:"disk_total,omitempty"`
+	DiskPct      float64   `json:"disk_pct,omitempty"`
 	MemoryUsage  string    `json:"memory_usage,omitempty"`
 	MemoryTotal  string    `json:"memory_total,omitempty"`
+	MemoryPct    float64   `json:"memory_pct,omitempty"`
 	Mounts       string    `json:"mounts,omitempty"`
 	Image        string    `json:"image,omitempty"`
 	Created      time.Time `json:"created"`
@@ -57,8 +59,11 @@ func GetInstanceInfo(name string) (*InstanceInfo, error) {
 			info.ImageHash = stats.ImageHash
 			info.Load = stats.Load
 			info.DiskUsage = stats.DiskUsed
+			info.DiskTotal = stats.DiskTotal
+			info.DiskPct = stats.DiskPct
 			info.MemoryUsage = stats.MemUsed
 			info.MemoryTotal = stats.MemTotal
+			info.MemoryPct = stats.MemPct
 		}
 	}
 
@@ -71,8 +76,10 @@ type RuntimeStats struct {
 	Load      string
 	DiskUsed  string
 	DiskTotal string
+	DiskPct   float64
 	MemUsed   string
 	MemTotal  string
+	MemPct    float64
 }
 
 func getRuntimeStatsViaGuestAgent(name string) (*RuntimeStats, error) {
@@ -83,6 +90,8 @@ func getRuntimeStatsViaGuestAgent(name string) (*RuntimeStats, error) {
 		return stats, fmt.Errorf("guest agent not available: %w", err)
 	}
 
+	var diskUsedRaw, memUsedRaw string
+
 	commands := []struct {
 		cmd    string
 		output *string
@@ -90,8 +99,8 @@ func getRuntimeStatsViaGuestAgent(name string) (*RuntimeStats, error) {
 		{"grep PRETTY_NAME /etc/os-release", &stats.Release},
 		{"cat /etc/machine-id | head -c 8", &stats.ImageHash},
 		{"cat /proc/loadavg", &stats.Load},
-		{"df -h / | tail -1", &stats.DiskUsed},
-		{"free -h | grep Mem", &stats.MemUsed},
+		{"df -h / | tail -1", &diskUsedRaw},
+		{"free -h | grep Mem", &memUsedRaw},
 	}
 
 	for _, c := range commands {
@@ -110,25 +119,25 @@ func getRuntimeStatsViaGuestAgent(name string) (*RuntimeStats, error) {
 				if len(parts) >= 3 {
 					stats.Load = fmt.Sprintf("%s %s %s", parts[0], parts[1], parts[2])
 				}
-			case &stats.DiskUsed:
+			case &diskUsedRaw:
 				parts := strings.Fields(output)
 				if len(parts) >= 2 {
+					diskUsedRaw = parts[2]
 					stats.DiskUsed = fmt.Sprintf("%s out of %s", parts[2], parts[1])
+					if usedBytes, totalBytes := parseSizeToBytes(parts[2]), parseSizeToBytes(parts[1]); totalBytes > 0 {
+						stats.DiskPct = float64(usedBytes) / float64(totalBytes) * 100
+					}
 				}
-			case &stats.MemUsed:
+			case &memUsedRaw:
 				parts := strings.Fields(output)
 				if len(parts) >= 3 {
+					memUsedRaw = parts[2]
 					stats.MemUsed = fmt.Sprintf("%s out of %s", parts[2], parts[1])
+					if usedBytes, totalBytes := parseSizeToBytes(parts[2]), parseSizeToBytes(parts[1]); totalBytes > 0 {
+						stats.MemPct = float64(usedBytes) / float64(totalBytes) * 100
+					}
 				}
 			}
-		}
-	}
-
-	if stats.MemUsed != "" {
-		result, err := libvirt.ExecuteGuestCommand(name, "free -h | grep Mem | awk '{print $2}'", 10)
-		if err == nil && result.ExitCode == 0 {
-			memTotal := strings.TrimSpace(result.Stdout)
-			stats.MemTotal = fmt.Sprintf("%s out of %s", stats.MemUsed, memTotal)
 		}
 	}
 
@@ -222,4 +231,36 @@ func formatSizeValue(s string) string {
 	}
 
 	return s
+}
+
+func parseSizeToBytes(s string) int64 {
+	s = strings.TrimSpace(s)
+
+	multipliers := map[string]int64{
+		"K":  1000,
+		"Ki": 1024,
+		"M":  1000 * 1000,
+		"Mi": 1024 * 1024,
+		"G":  1000 * 1000 * 1000,
+		"Gi": 1024 * 1024 * 1024,
+		"T":  1000 * 1000 * 1000 * 1000,
+		"Ti": 1024 * 1024 * 1024 * 1024,
+	}
+
+	for unit, mult := range multipliers {
+		if strings.HasSuffix(s, unit) {
+			numStr := strings.TrimSuffix(s, unit)
+			num, err := strconv.ParseFloat(numStr, 64)
+			if err != nil {
+				return 0
+			}
+			return int64(num * float64(mult))
+		}
+	}
+
+	if num, err := strconv.ParseFloat(s, 64); err == nil {
+		return int64(num)
+	}
+
+	return 0
 }

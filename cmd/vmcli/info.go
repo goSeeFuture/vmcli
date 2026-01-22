@@ -121,12 +121,20 @@ func showInstanceInfo(name string) {
 		fmt.Fprintf(w, "Load:\t%s\n", info.Load)
 	}
 	if info.DiskUsage != "" {
-		fmt.Fprintf(w, "Disk usage:\t%s\n", info.DiskUsage)
+		if info.DiskPct > 0 {
+			fmt.Fprintf(w, "Disk usage:\t%s (%.1f%%)\n", info.DiskUsage, info.DiskPct)
+		} else {
+			fmt.Fprintf(w, "Disk usage:\t%s\n", info.DiskUsage)
+		}
 	} else if info.DiskTotal != "" {
 		fmt.Fprintf(w, "Disk usage:\t-- out of %s\n", vm.FormatBytes(info.DiskTotal))
 	}
 	if info.MemoryUsage != "" {
-		fmt.Fprintf(w, "Memory usage:\t%s\n", info.MemoryUsage)
+		if info.MemoryPct > 0 {
+			fmt.Fprintf(w, "Memory usage:\t%s (%.1f%%)\n", info.MemoryUsage, info.MemoryPct)
+		} else {
+			fmt.Fprintf(w, "Memory usage:\t%s\n", info.MemoryUsage)
+		}
 	}
 	if info.Mounts != "" {
 		fmt.Fprintf(w, "Mounts:\t%s\n", info.Mounts)
