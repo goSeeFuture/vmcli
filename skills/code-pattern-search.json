@@ -1,0 +1,32 @@
+{
+  "name": "code-pattern-search",
+  "description": "Search codebase for patterns, functions, and conventions before modifying",
+  "whenToUse": [
+    "When you need to understand how a function is used",
+    "When implementing similar features in new files",
+    "When checking import dependencies and package structure"
+  ],
+  "steps": [
+    {
+      "step": "1. Search function definitions",
+      "description": "grep -n 'func FunctionName' to find implementations"
+    },
+    {
+      "step": "2. Find usage patterns",
+      "description": "grep to see how functions are called throughout codebase"
+    },
+    {
+      "step": "3. Check similar implementations",
+      "description": "Look at existing commands in the same directory for patterns"
+    },
+    {
+      "step": "4. Verify dependencies",
+      "description": "Check imports to understand available packages"
+    }
+  ],
+  "examples": [
+    "When adding RefreshInstance, grep for existing state update patterns in vm.go",
+    "When adding cp command, read exec.go to understand SSH patterns"
+  ],
+  "priority": 10
+}

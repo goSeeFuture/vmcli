@@ -1,0 +1,33 @@
+{
+  "skillsDirectory": "skills/",
+  "skillFiles": [
+    "problem-diagnosis.json",
+    "incremental-code-improvement.json",
+    "golang-quality-gate.json",
+    "cli-design.json",
+    "code-pattern-search.json",
+    "effective-communication.json"
+  ],
+  "categories": {
+    "process": [
+      "problem-diagnosis",
+      "incremental-code-improvement",
+      "effective-communication"
+    ],
+    "implementation": [
+      "golang-quality-gate",
+      "cli-design",
+      "code-pattern-search"
+    ]
+  },
+  "priorityOrder": [
+    "problem-diagnosis",
+    "incremental-code-improvement",
+    "golang-quality-gate",
+    "cli-design",
+    "code-pattern-search",
+    "effective-communication"
+  ],
+  "version": "1.0.0",
+  "description": "vmcli development skills for opencode AI assistants"
+}

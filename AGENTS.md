@@ -477,3 +477,68 @@ test: add integration tests for disk resize
 - [Effective Go](https://golang.org/doc/effective_go.html)
 - [Cobra CLI Documentation](https://github.com/spf13/cobra)
 - [Testify Documentation](https://github.com/stretchr/testify)
+
+## 🛠️ Skills for AI Assistants
+
+This project includes skills that help AI assistants work effectively on the vmcli codebase. Skills are stored in the `skills/` directory.
+
+### Using Skills
+
+When working on this project, AI assistants should load relevant skills based on the task:
+
+```bash
+# Load a specific skill
+/skill problem-diagnosis
+/skill incremental-code-improvement
+/skill golang-quality-gate
+/skill cli-design
+/skill code-pattern-search
+/skill effective-communication
+```
+
+### Skill Categories
+
+**Process Skills** (handle approach and methodology):
+- `problem-diagnosis` - Systematically diagnose and solve technical issues
+- `incremental-code-improvement` - Improve code while maintaining compatibility
+- `effective-communication` - Communicate clearly and adapt to user needs
+
+**Implementation Skills** (guide technical execution):
+- `golang-quality-gate` - Validate Go code with build, test, vet, format checks
+- `cli-design` - Design user-friendly CLI commands
+- `code-pattern-search` - Search codebase for patterns before modifying
+
+### When to Use Each Skill
+
+| Task | Load This Skill |
+|------|-----------------|
+| Commands hang or timeout | `problem-diagnosis` |
+| Refactoring existing code | `incremental-code-improvement` |
+| After every code change | `golang-quality-gate` |
+| Adding new commands | `cli-design` |
+| Need to understand code patterns | `code-pattern-search` |
+| User gives unclear instructions | `effective-communication` |
+
+### Quality Gate Checklist
+
+After every code modification, always run:
+
+```bash
+# Build the binary
+go build -o bin/vmcli ./cmd/vmcli
+
+# Run all tests
+go test ./...
+
+# Static analysis
+go vet ./...
+
+# Check formatting
+gofmt -l .
+```
+
+### Communication Pattern
+
+- User says "continue" → Continue the previous task
+- User switches language → Respond in user's language (e.g., Chinese)
+- UX-affecting decisions → Explain and confirm before proceeding

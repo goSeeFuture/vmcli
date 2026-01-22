@@ -39,9 +39,17 @@ func GetInstanceInfo(name string) (*InstanceInfo, error) {
 		return nil, fmt.Errorf("instance %s not found: %w", name, err)
 	}
 
+	state := instance.State
+	if instance.Imported {
+		realState, err := libvirt.GetDomainState(name)
+		if err == nil {
+			state = realState
+		}
+	}
+
 	info := &InstanceInfo{
 		Name:         instance.Name,
-		State:        instance.State,
+		State:        state,
 		Image:        instance.Image,
 		CPUs:         instance.CPUs,
 		DiskTotal:    instance.Disk,
@@ -52,7 +60,7 @@ func GetInstanceInfo(name string) (*InstanceInfo, error) {
 		ImportedFrom: instance.ImportedFrom,
 	}
 
-	if instance.State == StateRunning {
+	if strings.Contains(strings.ToLower(state), "running") {
 		stats, err := getRuntimeStatsViaGuestAgent(name)
 		if err == nil {
 			info.Release = stats.Release
@@ -64,6 +72,12 @@ func GetInstanceInfo(name string) (*InstanceInfo, error) {
 			info.MemoryUsage = stats.MemUsed
 			info.MemoryTotal = stats.MemTotal
 			info.MemoryPct = stats.MemPct
+		}
+
+		if info.IPv4 == "" {
+			if ip, err := libvirt.GetDomainIPAddress(name); err == nil && ip != "" {
+				info.IPv4 = ip
+			}
 		}
 	}
 

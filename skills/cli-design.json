@@ -1,0 +1,34 @@
+{
+  "name": "cli-design",
+  "description": "Design user-friendly CLI commands with proper flags and feedback",
+  "whenToUse": [
+    "When adding new commands",
+    "When extending existing commands with new features",
+    "When improving error messages and user guidance"
+  ],
+  "principles": [
+    {
+      "principle": "Help text",
+      "description": "Use --help flag with clear examples showing common use cases"
+    },
+    {
+      "principle": "Timeout for long operations",
+      "description": "Add --timeout flag for operations that may block (start --wait, shell)"
+    },
+    {
+      "principle": "Refresh pattern",
+      "description": "Provide --refresh flag for commands that fetch live data (list, info)"
+    },
+    {
+      "principle": "Clear error messages",
+      "description": "Include hints and suggestions when commands fail"
+    }
+  ],
+  "examples": [
+    "start --wait --timeout 30",
+    "shell --timeout 10",
+    "list --refresh",
+    "cp --user root"
+  ],
+  "priority": 10
+}

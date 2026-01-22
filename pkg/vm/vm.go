@@ -163,6 +163,53 @@ func refreshInstanceIP(name string) string {
 	return ip
 }
 
+// RefreshInstance updates instance metadata from libvirt (state, IP)
+func RefreshInstance(name string) error {
+	inst, err := loadInstance(name)
+	if err != nil {
+		return err
+	}
+
+	if !libvirt.IsVMExists(name) {
+		return fmt.Errorf("VM %s not found in libvirt", name)
+	}
+
+	state, err := libvirt.GetDomainState(name)
+	if err != nil {
+		return fmt.Errorf("failed to get VM state: %w", err)
+	}
+
+	if strings.Contains(strings.ToLower(state), "running") {
+		inst.State = StateRunning
+		ip, _ := libvirt.GetDomainIPAddress(name)
+		if ip != "" {
+			inst.IPAddress = ip
+		}
+	} else if strings.Contains(strings.ToLower(state), "shut") || strings.Contains(strings.ToLower(state), "paused") {
+		inst.State = StateStopped
+	}
+
+	return saveInstance(inst)
+}
+
+// RefreshAllInstances updates all imported instances from libvirt
+func RefreshAllInstances() error {
+	instances, err := ListInstances()
+	if err != nil {
+		return err
+	}
+
+	for _, inst := range instances {
+		if inst.Imported {
+			if err := RefreshInstance(inst.Name); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
 // loadInstance loads instance metadata from JSON file
 func loadInstance(name string) (*Instance, error) {
 	instancesDir, err := config.GetInstancesDir()

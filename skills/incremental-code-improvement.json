@@ -1,0 +1,31 @@
+{
+  "name": "incremental-code-improvement",
+  "description": "Improve existing code incrementally while maintaining compatibility",
+  "whenToUse": [
+    "When refactoring or enhancing existing features",
+    "When adding new flags or options to commands",
+    "When updating error handling or user feedback"
+  ],
+  "steps": [
+    {
+      "step": "1. Read existing code",
+      "description": "Understand current implementation patterns and conventions before modifying"
+    },
+    {
+      "step": "2. Make small, targeted changes",
+      "description": "Avoid large rewrites. Add new flags, improve error messages, or extend behavior"
+    },
+    {
+      "step": "3. Build and test after each change",
+      "description": "Run go build and tests to catch issues immediately"
+    },
+    {
+      "step": "4. Maintain API compatibility",
+      "description": "Keep existing command interfaces stable, only add new behavior"
+    }
+  ],
+  "examples": [
+    "Improving shell.go: kept SSH fallback, added timeout, removed console - all while maintaining backward compatibility"
+  ],
+  "priority": 10
+}

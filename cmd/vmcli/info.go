@@ -33,20 +33,40 @@ Examples:
 
 var infoJSON bool
 var allInfo bool
+var infoRefresh bool
 
 func init() {
 	infoCmd.Flags().BoolVarP(&infoJSON, "json", "j", false, "Output in JSON format")
 	infoCmd.Flags().BoolVarP(&allInfo, "all", "a", false, "Show info for all instances")
+	infoCmd.Flags().BoolVarP(&infoRefresh, "refresh", "r", false, "Refresh instance state from libvirt before displaying")
 	rootCmd.AddCommand(infoCmd)
 }
 
 func infoRun(cmd *cobra.Command, args []string) {
 	if allInfo || len(args) == 0 {
+		if infoRefresh {
+			fmt.Println("Refreshing instance states from libvirt...")
+			if err := vm.RefreshAllInstances(); err != nil {
+				fmt.Fprintf(os.Stderr, "Error refreshing instances: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("Done.")
+		}
 		showAllInfo()
 		return
 	}
 
 	name := args[0]
+
+	if infoRefresh {
+		fmt.Printf("Refreshing '%s' from libvirt...\n", name)
+		if err := vm.RefreshInstance(name); err != nil {
+			fmt.Fprintf(os.Stderr, "Error refreshing instance: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("Done.")
+	}
+
 	showInstanceInfo(name)
 }
 

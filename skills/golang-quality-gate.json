@@ -1,0 +1,31 @@
+{
+  "name": "golang-quality-gate",
+  "description": "Validate Go code changes with build, test, vet, and format checks",
+  "whenToUse": [
+    "After every code modification",
+    "Before committing or sharing changes",
+    "When fixing compilation or lint errors"
+  ],
+  "steps": [
+    {
+      "step": "go build",
+      "description": "go build -o bin/vmcli ./cmd/vmcli"
+    },
+    {
+      "step": "run tests",
+      "description": "go test ./..."
+    },
+    {
+      "step": "static analysis",
+      "description": "go vet ./..."
+    },
+    {
+      "step": "formatting check",
+      "description": "gofmt -l ."
+    }
+  ],
+  "examples": [
+    "After editing shell.go, run all four commands to ensure code quality"
+  ],
+  "priority": 10
+}

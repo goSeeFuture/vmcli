@@ -1,0 +1,33 @@
+{
+  "name": "effective-communication",
+  "description": "Communicate clearly with users, adapt to their needs, and confirm direction",
+  "whenToUse": [
+    "When user gives ambiguous instructions",
+    "When user switches language",
+    "When making decisions that affect user experience"
+  ],
+  "steps": [
+    {
+      "step": "User says 'continue'",
+      "description": "Continue the previous task without asking what to do"
+    },
+    {
+      "step": "User switches language",
+      "description": "Respond in the user's language (Chinese in this case)"
+    },
+    {
+      "step": "UX-affecting decisions",
+      "description": "Explain the choice and let user confirm direction before proceeding"
+    },
+    {
+      "step": "Technical decisions",
+      "description": "Make the best technical choice, document it, and continue"
+    }
+  ],
+  "examples": [
+    "User says '继续' in Chinese → respond in Chinese",
+    "User says 'continue' after implementing shell command → continue with next improvement",
+    "Removing console in favor of SSH → explain and show new behavior"
+  ],
+  "priority": 5
+}

@@ -1,0 +1,31 @@
+{
+  "name": "problem-diagnosis",
+  "description": "Systematically diagnose and solve technical issues in the codebase",
+  "whenToUse": [
+    "When commands hang or timeout unexpectedly",
+    "When error messages are unclear or misleading",
+    "When you need to find the root cause before fixing"
+  ],
+  "steps": [
+    {
+      "step": "1. Isolate the problem",
+      "description": "Test basic functionality with simple commands to verify the issue exists"
+    },
+    {
+      "step": "2. Check underlying tools",
+      "description": "Verify if native tools (virsh, ssh, etc.) work correctly before debugging wrapper code"
+    },
+    {
+      "step": "3. Analyze system state",
+      "description": "Check processes, network connectivity, DHCP leases, and relevant logs"
+    },
+    {
+      "step": "4. Choose solution based on root cause",
+      "description": "Fix the underlying issue, not just symptoms. E.g., if console hangs due to serial config, document it or provide SSH fallback"
+    }
+  ],
+  "examples": [
+    "shell command hangs: ping VM, check virsh console, then decide between SSH fallback or documenting limitation"
+  ],
+  "priority": 10
+}

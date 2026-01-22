@@ -12,6 +12,7 @@ import (
 )
 
 var listAll bool
+var listRefresh bool
 
 func formatState(state string) string {
 	state = strings.ToLower(state)
@@ -60,6 +61,15 @@ Examples:
   vmcli list -a
   vmcli list --format=json`,
 	Run: func(cmd *cobra.Command, args []string) {
+		if listRefresh {
+			fmt.Println("Refreshing instance states from libvirt...")
+			if err := vm.RefreshAllInstances(); err != nil {
+				fmt.Fprintf(os.Stderr, "Error refreshing instances: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("Done.")
+		}
+
 		instances, err := vm.ListInstances()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -105,6 +115,7 @@ Examples:
 
 func init() {
 	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "Show all details including CPU, memory, disk, creation date, and source")
+	listCmd.Flags().BoolVarP(&listRefresh, "refresh", "r", false, "Refresh instance states from libvirt")
 	rootCmd.AddCommand(listCmd)
 }
 
