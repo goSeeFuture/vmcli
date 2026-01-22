@@ -714,25 +714,25 @@ See [Roadmap](#roadmap) section below for planned features.
 
 ## Roadmap
 
-### Feature 1: exec 命令改进
-- [ ] 1.01 分析 exec 命令是否需要改进
-- [ ] 1.02 为 exec 命令添加超时控制
+### Feature 1: exec Command Improvements
+- [ ] 1.01 Analyze exec command for improvements
+- [ ] 1.02 Add timeout control to exec command
 
-### Feature 2: SSH 密钥管理
-- [ ] 2.01 添加 SSH 密钥管理命令
-- [ ] 2.02 支持公钥自动分发到 VM
+### Feature 2: SSH Key Management
+- [ ] 2.01 Add SSH key management command
+- [ ] 2.02 Support automatic public key distribution to VMs
 
-### Feature 3: 网络配置
-- [ ] 3.01 设计多网络支持架构
-- [ ] 3.02 添加网络配置命令
+### Feature 3: Network Configuration
+- [ ] 3.01 Design multi-network support architecture
+- [ ] 3.02 Add network configuration commands
 
-### Feature 4: 快照管理
-- [ ] 4.01 设计快照命令结构
-- [ ] 4.02 实现快照创建/恢复功能
+### Feature 4: Snapshot Management
+- [ ] 4.01 Design snapshot command structure
+- [ ] 4.02 Implement snapshot create/restore functionality
 
-### Feature 5: 文档完善
-- [ ] 5.01 完善错误消息和帮助文档
-- [ ] 5.02 添加命令示例
+### Feature 5: Documentation Enhancement
+- [ ] 5.01 Improve error messages and help documentation
+- [ ] 5.02 Add command examples
 
 ---
 
