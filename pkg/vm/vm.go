@@ -227,6 +227,52 @@ func StopInstance(name string) error {
 	return saveInstance(inst)
 }
 
+// SuspendInstance suspends a VM instance (saves state to disk)
+func SuspendInstance(name string) error {
+	inst, err := loadInstance(name)
+	if err != nil {
+		return err
+	}
+
+	if inst.State != StateRunning {
+		return fmt.Errorf("instance %s is not running (state: %s)", name, inst.State)
+	}
+
+	if inst.NetworkType != "" && inst.NetworkType != "default" {
+		if err := libvirt.DestroyDomain(name); err != nil {
+			return err
+		}
+	} else {
+		if _, err := virsh.ExecuteCommand("destroy", name); err != nil {
+			return err
+		}
+	}
+
+	inst.State = StateStopped
+	return saveInstance(inst)
+}
+
+// ResumeInstance resumes a suspended VM instance
+func ResumeInstance(name string) error {
+	inst, err := loadInstance(name)
+	if err != nil {
+		return err
+	}
+
+	if inst.NetworkType != "" && inst.NetworkType != "default" {
+		if err := libvirt.StartDomain(name); err != nil {
+			return err
+		}
+	} else {
+		if _, err := virsh.ExecuteCommand("start", name); err != nil {
+			return err
+		}
+	}
+
+	inst.State = StateRunning
+	return saveInstance(inst)
+}
+
 // DeleteInstance deletes a VM instance
 func DeleteInstance(name string, purge bool) error {
 	inst, err := loadInstance(name)
