@@ -4,10 +4,11 @@ package vm
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/user/vmcli/pkg/libvirt"
 )
 
 type InstanceInfo struct {
@@ -30,16 +31,6 @@ type InstanceInfo struct {
 	ImportedFrom string    `json:"imported_from,omitempty"`
 }
 
-type RuntimeStats struct {
-	Release   string
-	ImageHash string
-	Load      string
-	DiskUsed  string
-	DiskTotal string
-	MemUsed   string
-	MemTotal  string
-}
-
 func GetInstanceInfo(name string) (*InstanceInfo, error) {
 	instance, err := loadInstance(name)
 	if err != nil {
@@ -59,14 +50,13 @@ func GetInstanceInfo(name string) (*InstanceInfo, error) {
 		ImportedFrom: instance.ImportedFrom,
 	}
 
-	if instance.State == StateRunning && instance.IPAddress != "" {
-		stats, err := GetRuntimeStats(instance.IPAddress, "ubuntu")
+	if instance.State == StateRunning {
+		stats, err := getRuntimeStatsViaGuestAgent(name)
 		if err == nil {
 			info.Release = stats.Release
 			info.ImageHash = stats.ImageHash
 			info.Load = stats.Load
 			info.DiskUsage = stats.DiskUsed
-			info.DiskTotal = stats.DiskTotal
 			info.MemoryUsage = stats.MemUsed
 			info.MemoryTotal = stats.MemTotal
 		}
@@ -75,33 +65,69 @@ func GetInstanceInfo(name string) (*InstanceInfo, error) {
 	return info, nil
 }
 
-func GetRuntimeStats(ip, user string) (*RuntimeStats, error) {
+type RuntimeStats struct {
+	Release   string
+	ImageHash string
+	Load      string
+	DiskUsed  string
+	DiskTotal string
+	MemUsed   string
+	MemTotal  string
+}
+
+func getRuntimeStatsViaGuestAgent(name string) (*RuntimeStats, error) {
 	stats := &RuntimeStats{}
+
+	available, err := libvirt.IsGuestAgentAvailable(name)
+	if err != nil || !available {
+		return stats, fmt.Errorf("guest agent not available: %w", err)
+	}
 
 	commands := []struct {
 		cmd    string
 		output *string
 	}{
-		{"cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2", &stats.Release},
+		{"grep PRETTY_NAME /etc/os-release", &stats.Release},
 		{"cat /etc/machine-id | head -c 8", &stats.ImageHash},
-		{"cat /proc/loadavg | awk '{print $1\" \"$2\" \"$3\"}'}", &stats.Load},
-		{"df -h / | tail -1 | awk '{print $3\" out of \"$2\"}'}", &stats.DiskUsed},
-		{"free -h | grep Mem | awk '{print $3\" out of \"$2\"}'}", &stats.MemUsed},
+		{"cat /proc/loadavg", &stats.Load},
+		{"df -h / | tail -1", &stats.DiskUsed},
+		{"free -h | grep Mem", &stats.MemUsed},
 	}
 
 	for _, c := range commands {
-		cmd := fmt.Sprintf("ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=2 %s@%s %s", user, ip, c.cmd)
-		output, err := exec.Command("sh", "-c", cmd).Output()
-		if err == nil {
-			*c.output = strings.TrimSpace(string(output))
+		result, err := libvirt.ExecuteGuestCommand(name, "sh -c '"+c.cmd+"'", 10)
+		if err == nil && result.ExitCode == 0 {
+			output := strings.TrimSpace(result.Stdout)
+			switch c.output {
+			case &stats.Release:
+				if idx := strings.Index(output, "="); idx >= 0 {
+					stats.Release = strings.Trim(output[idx+1:], `"`)
+				}
+			case &stats.ImageHash:
+				stats.ImageHash = output
+			case &stats.Load:
+				parts := strings.Fields(output)
+				if len(parts) >= 3 {
+					stats.Load = fmt.Sprintf("%s %s %s", parts[0], parts[1], parts[2])
+				}
+			case &stats.DiskUsed:
+				parts := strings.Fields(output)
+				if len(parts) >= 2 {
+					stats.DiskUsed = fmt.Sprintf("%s out of %s", parts[2], parts[1])
+				}
+			case &stats.MemUsed:
+				parts := strings.Fields(output)
+				if len(parts) >= 3 {
+					stats.MemUsed = fmt.Sprintf("%s out of %s", parts[2], parts[1])
+				}
+			}
 		}
 	}
 
-	if stats.MemTotal == "" && stats.MemUsed != "" {
-		cmd := fmt.Sprintf("ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=2 %s@%s free -h | grep Mem | awk '{print $2}'", user, ip)
-		output, err := exec.Command("sh", "-c", cmd).Output()
-		if err == nil {
-			memTotal := strings.TrimSpace(string(output))
+	if stats.MemUsed != "" {
+		result, err := libvirt.ExecuteGuestCommand(name, "free -h | grep Mem | awk '{print $2}'", 10)
+		if err == nil && result.ExitCode == 0 {
+			memTotal := strings.TrimSpace(result.Stdout)
 			stats.MemTotal = fmt.Sprintf("%s out of %s", stats.MemUsed, memTotal)
 		}
 	}
@@ -183,7 +209,7 @@ func formatSizeValue(s string) string {
 			bytes := int64(num * float64(mult))
 
 			if bytes >= 1024*1024*1024*1024 {
-				return fmt.Sprintf("%.2fGiB", float64(bytes)/(1024*1024*1024))
+				return fmt.Sprintf("%.2fGiB", float64(bytes)/(1024*1024*1024*1024))
 			}
 			if bytes >= 1024*1024*1024 {
 				return fmt.Sprintf("%.2fMiB", float64(bytes)/(1024*1024))
