@@ -1,22 +1,71 @@
 # vmcli - Multipass-Style VM Management for Virt-Manager
 
-A Go-based CLI tool that provides a multipass-compatible interface for managing virtual machines with virt-manager/libvirt as the backend. Features advanced disk resize operations with safety mechanisms, batch processing, recovery capabilities, and seamless integration with existing libvirt VMs.
+A Go-based CLI tool that provides a multipass-compatible interface for managing virtual machines with virt-manager/libvirt as the backend.
 
-## Features
+## Why vmcli?
 
-- **Multipass-Compatible Interface**: Familiar commands like `launch`, `start`, `stop`, `delete`, `get`, and `set`
-- **Safe Disk Resize**: Automatic backups, validation, and rollback on failure
-- **Batch Operations**: Resize multiple VMs concurrently with configurable concurrency
-- **Recovery System**: Detect and recover from interrupted operations
-- **Operation History**: Track all resize operations with detailed metadata
-- **Progress Tracking**: Real-time progress display with time estimation
-- **Import Existing VMs**: Bring virt-manager/libvirt VMs under vmcli management
-- **IP Address Detection**: Automatically detect and display VM IP addresses
-- **Detailed Instance Views**: Show CPU, memory, disk, load, and usage information
-- **QEMU Guest Agent Support**: Execute commands in VMs via libvirt (no SSH setup required)
-- **SSH Shell Access**: Interactive shell with auto-start and timeout support
-- **File Copy**: Copy files between host and VMs via SCP
-- **State Refresh**: Sync VM state from libvirt on demand
+**Manage VMs the easy way - without touching virt-manager's GUI**
+
+- **Simple Commands**: Launch, start, stop, delete VMs with intuitive commands - just like multipass
+- **Safe Disk Operations**: Resize disks automatically with backups and rollback on failure - no risk of data loss
+- **Batch Management**: Resize multiple VMs at once - perfect for fleet operations
+- **Import Existing VMs**: Bring your current virt-manager VMs under unified CLI control
+- **No SSH Setup Required**: Execute commands in VMs via QEMU Guest Agent - works out of the box
+- **Auto-Recovery**: Detects and recovers from interrupted operations automatically
+- **Real-Time Status**: See IP addresses, CPU, memory, disk usage instantly
+- **Works with Your Current Setup**: Seamlessly integrates with existing libvirt VMs
+
+## Available Commands
+
+| Command | Description |
+|---------|-------------|
+| `launch` | Create a new VM instance |
+| `start` | Start a VM (optionally wait for IP) |
+| `stop` | Stop one or more VMs |
+| `suspend` | Suspend a running VM (save state to disk) |
+| `resume` | Resume a suspended VM |
+| `delete` | Delete a VM instance |
+| `list` | List all VM instances |
+| `info` | Display detailed information about a VM |
+| `shell` | Open interactive shell in a VM |
+| `exec` | Execute a command in a VM |
+| `cp` | Copy files between host and VM |
+| `get` | Get instance property (disk, history) |
+| `set` | Set instance property (resize disk) |
+| `import` | Import existing libvirt VMs into vmcli |
+| `unimport` | Remove VM from vmcli management |
+| `sync` | Sync VM instances with libvirt |
+| `recover` | Recover from interrupted disk resize operations |
+| `batch-resize` | Perform batch disk resize operations |
+| `libvirt` | Manage libvirt integration |
+| `completion` | Generate shell completion scripts |
+
+## Dependencies
+
+| Dependency | Required | Purpose |
+|-----------|----------|---------|
+| `virsh` | ✓ Yes | VM lifecycle management (libvirt) |
+| `qemu-img` | ✓ Yes | Disk image operations |
+| `cloud-localds` | ✓ Yes | Cloud-init ISO creation |
+| `ssh` | Optional | SSH connections to VMs |
+| `sshpass` | Optional | Password-based SSH authentication |
+
+### Installation (Debian/Ubuntu)
+
+```bash
+sudo apt install libvirt-daemon-system qemu-utils cloud-image-utils
+```
+
+### User Permissions
+
+Add your user to the libvirt group for guest agent support:
+
+```bash
+sudo usermod -aG libvirt $USER
+newgrp libvirt
+```
+
+---
 
 ## Installation
 
@@ -29,19 +78,19 @@ go build -o bin/vmcli ./cmd/vmcli
 sudo mv bin/vmcli /usr/local/bin/
 ```
 
-### Quick Start
+## Quick Start
 
 ```bash
 # Launch a VM instance
 vmcli launch ubuntu:20.04 my-vm --disk 10G
 
-# List all instances (refresh from libvirt)
-vmcli list --refresh
+# List all instances
+vmcli list
 
-# Get detailed information
-vmcli info my-vm
+# Start a VM and wait for IP
+vmcli start my-vm --wait
 
-# Shell access (SSH)
+# Open a shell
 vmcli shell my-vm
 
 # Execute a command
@@ -56,7 +105,7 @@ vmcli set my-vm.disk=20G
 vmcli start my-vm
 ```
 
-## Commands
+## Command Details
 
 ### launch - Create a New VM
 
@@ -123,18 +172,6 @@ vmcli start --all --wait          # Start all and wait for IPs
 - `-w, --wait`: Wait for the instance to obtain an IP address
 - `-t, --timeout int`: Timeout in seconds for --wait (default: 60)
 
-**Examples:**
-```bash
-# Start a single instance
-vmcli start my-vm
-
-# Start and wait for IP (useful for scripts)
-vmcli start my-vm --wait --timeout 30
-
-# Start all stopped instances
-vmcli start --all --wait
-```
-
 ### stop - Stop a VM
 
 ```bash
@@ -152,15 +189,6 @@ vmcli suspend <name>
 vmcli suspend --all               # Suspend all running instances
 ```
 
-**Examples:**
-```bash
-# Suspend a single VM
-vmcli suspend my-vm
-
-# Suspend all running VMs
-vmcli suspend --all
-```
-
 **Note:** Suspended VMs use minimal resources but require disk space for the saved state.
 
 ### resume - Resume a Suspended VM
@@ -170,15 +198,6 @@ Resume a previously suspended VM.
 ```bash
 vmcli resume <name>
 vmcli resume --all                # Resume all suspended instances
-```
-
-**Examples:**
-```bash
-# Resume a single VM
-vmcli resume my-vm
-
-# Resume all suspended VMs
-vmcli resume --all
 ```
 
 ### delete - Delete a VM
@@ -229,20 +248,6 @@ vmcli shell <name> -u root        # Connect as root user
 vmcli shell <name> -t 30          # 30 second timeout for startup
 ```
 
-**Examples:**
-```bash
-# Connect to VM via SSH
-vmcli shell my-vm
-
-# Connect as root user
-vmcli shell my-vm -u root
-
-# With custom timeout
-vmcli shell my-vm -t 30
-
-# Type 'exit' to disconnect
-```
-
 **Notes:**
 - Uses SSH by default for reliable connections
 - Automatically starts stopped VMs and waits for IP
@@ -266,7 +271,7 @@ vmcli exec <name> -u root -p 123123 <command>  # With password
 **Requirements:**
 
 - **For Guest Agent**:
-  - Your user must be in the `libvirt` group: `sudo usermod -aG libvirt $USER && newgrp libvirt`
+  - Your user must be in the `libvirt` group
   - VM must have `qemu-guest-agent` installed and running
 - **For SSH Fallback**:
   - VM must be running and have an IP address
@@ -287,25 +292,11 @@ vmcli exec master hostname
 # Commands with arguments
 vmcli exec master cat /etc/os-release
 
-# List files
-vmcli exec master ls -la /var/log
-
 # Force SSH mode (skip guest agent)
 vmcli exec master -s whoami
 
 # Use password authentication (requires sshpass)
 vmcli exec master -u root -p 123123 whoami
-```
-
-**First Time Setup for Imported VMs:**
-
-If guest agent is not available and you need SSH access:
-```bash
-# Add your SSH public key (requires password or console access)
-cat ~/.ssh/id_ed25519.pub | vmcli exec master -u root -p 123123 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'
-
-# Or use password each time
-vmcli exec master -u root -p 123123 apt update
 ```
 
 **Flags:**
@@ -330,22 +321,9 @@ vmcli cp ./dir my-vm:/home/ubuntu/ -r
 
 **Format:** Use colon (`:`) to separate VM name from path (same as SCP).
 
-**Examples:**
-```bash
-# Copy file to VM
-vmcli cp ./config.json my-vm:/etc/myapp/
-
-# Copy file from VM
-vmcli cp my-vm:/var/log/syslog ./logs/
-
-# Copy directory
-vmcli cp ./project my-vm:/home/ubuntu/ -r
-```
-
 **Requirements:**
 - VM must be running and have an IP address
 - SSH access must be configured (public key or password)
-- Use `-u` flag to specify a different user
 
 **Flags:**
 - `-u, --user string`: VM user (default: ubuntu)
@@ -383,18 +361,6 @@ vmcli unimport --all             # Remove all imported VMs
 vmcli unimport --force           # Skip confirmation
 ```
 
-**Examples:**
-```bash
-# Remove from management (with confirmation)
-vmcli unimport master
-
-# Remove without confirmation
-vmcli unimport master -f
-
-# Remove all imported VMs
-vmcli unimport --all -f
-```
-
 ### libvirt - Libvirt Management Commands
 
 Manage libvirt integration and view libvirt resources.
@@ -415,8 +381,8 @@ worker1   running   10.164.52.127 Yes        default
 # List networks
 $ vmcli libvirt networks
  Name      State    Autostart   Persistent
---------------------------------------------
- default   active   yes         yes
+ --------------------------------------------
+  default   active   yes         yes
 ```
 
 ### get - Get Instance Property
@@ -532,33 +498,6 @@ vmcli sync                       # Sync all instances
 vmcli sync <name>                # Sync a specific instance
 ```
 
-### suspend/resume - VM State Management
-
-Suspend and resume VM instances.
-
-```bash
-# Suspend a VM (save state to disk)
-vmcli suspend <name>
-vmcli suspend --all              # Suspend all running VMs
-
-# Resume a suspended VM
-vmcli resume <name>
-vmcli resume --all               # Resume all suspended VMs
-```
-
-**Examples:**
-```bash
-# Suspend for later
-vmcli suspend my-vm
-
-# Resume when needed
-vmcli resume my-vm
-
-# Manage all at once
-vmcli suspend --all
-vmcli resume --all
-```
-
 ## Disk Size Format
 
 Supported size formats:
@@ -618,8 +557,7 @@ vmcli stores data in `~/.local/share/vmcli/`:
   "state": "running",
   "imported": true,
   "imported_from": "libvirt",
-  "original_uuid": "47e062b2-9e3c-4551-8024-54fe025d7e03",
-  ...
+  "original_uuid": "47e062b2-9e3c-4551-8024-54fe025d7e03"
 }
 ```
 
@@ -662,79 +600,7 @@ go vet ./...
 go fmt ./... && go vet ./... && go test ./...
 ```
 
-### AI Assistant Skills
-
-This project includes skills for AI assistants working on the codebase:
-
-```bash
-# Load skills
-/skill problem-diagnosis       # Systematically diagnose issues
-/skill incremental-code-improvement  # Improve code safely
-/skill golang-quality-gate     # Validate Go code changes
-/skill cli-design              # Design user-friendly CLIs
-/skill code-pattern-search     # Search codebase patterns
-/skill effective-communication # Communicate clearly
-```
-
-See `AGENTS.md` for detailed guidelines.
-
-## Requirements
-
-- Go 1.21+
-- libvirt with virsh (libvirtd daemon running)
-- qemu-img (from qemu-utils)
-- User with libvirt management permissions
-
-### User Permissions
-
-For QEMU Guest Agent support, your user must be in the `libvirt` group:
-
-```bash
-sudo usermod -aG libvirt $USER
-newgrp libvirt
-```
-
-### Required Packages (Debian/Ubuntu)
-
-```bash
-sudo apt install libvirt-daemon-system qemu-utils
-```
-
-### Optional Packages
-
-```bash
-sudo apt install sshpass  # For password-based SSH in exec command
-```
-
-## Roadmap
-
-See [Roadmap](#roadmap) section below for planned features.
-
----
-
-## Roadmap
-
-### Feature 1: exec Command Improvements
-- [ ] 1.01 Analyze exec command for improvements
-- [ ] 1.02 Add timeout control to exec command
-
-### Feature 2: SSH Key Management
-- [ ] 2.01 Add SSH key management command
-- [ ] 2.02 Support automatic public key distribution to VMs
-
-### Feature 3: Network Configuration
-- [ ] 3.01 Design multi-network support architecture
-- [ ] 3.02 Add network configuration commands
-
-### Feature 4: Snapshot Management
-- [ ] 4.01 Design snapshot command structure
-- [ ] 4.02 Implement snapshot create/restore functionality
-
-### Feature 5: Documentation Enhancement
-- [ ] 5.01 Improve error messages and help documentation
-- [ ] 5.02 Add command examples
-
----
+See `AGENTS.md` for detailed development guidelines.
 
 ## License
 
